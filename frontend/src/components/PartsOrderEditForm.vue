@@ -17,20 +17,14 @@
 import { ref } from 'vue';
 import api from '../api';
 import { shopDate } from '../dates';
+import { pickerValue, sourcePayload, isOther } from '../partsVendors';
+import VendorSelect from './VendorSelect.vue';
 
 const props = defineProps({
   order: { type: Object, required: true },
-  vendors: { type: Array, required: true },
   showItem: { type: Boolean, default: true },
 });
 const emit = defineEmits(['saved', 'removed', 'cancel']);
-
-const OTHER_VENDOR = '__other__';
-
-function pickerValue(o) {
-  if (o.vendor_id) return o.vendor_id;
-  return o.vendor_other ? OTHER_VENDOR : '';
-}
 
 const o = props.order;
 const edit = ref({
@@ -45,10 +39,6 @@ const edit = ref({
 const saving = ref(false);
 const error = ref('');
 
-// An order can point at a vendor that's since been hidden in Settings; keep
-// it selectable so saving an unrelated field doesn't silently drop it.
-const hiddenVendor = o.vendor_id && !props.vendors.some((v) => v.id === o.vendor_id);
-
 function onStatusChange() {
   // Picking "ordered" pre-fills today so the date field is never blank;
   // it's still editable for "we ordered that on Friday."
@@ -61,10 +51,8 @@ async function save() {
   error.value = '';
   saving.value = true;
   try {
-    const usingOther = edit.value.vendor_id === OTHER_VENDOR;
     const body = {
-      vendor_id: usingOther ? null : (edit.value.vendor_id || null),
-      vendor_other: usingOther ? (edit.value.vendor_other || '').trim() || null : null,
+      ...sourcePayload(edit.value.vendor_id, edit.value.vendor_other),
       quantity: edit.value.quantity,
       notes: edit.value.notes,
       status: edit.value.status,
@@ -98,14 +86,9 @@ async function remove() {
     <div class="form-line">
       <div class="f">
         <label>Vendor</label>
-        <select v-model="edit.vendor_id">
-          <option value="">— none —</option>
-          <option v-for="v in vendors" :key="v.id" :value="v.id">{{ v.name }}</option>
-          <option v-if="hiddenVendor" :value="o.vendor_id">{{ o.vendor_name }} (hidden)</option>
-          <option :value="OTHER_VENDOR">Other…</option>
-        </select>
+        <VendorSelect v-model="edit.vendor_id" :current="o" />
       </div>
-      <div v-if="edit.vendor_id === OTHER_VENDOR" class="f">
+      <div v-if="isOther(edit.vendor_id)" class="f">
         <label>Vendor name *</label>
         <input v-model="edit.vendor_other" required />
       </div>

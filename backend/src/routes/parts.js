@@ -27,18 +27,33 @@ function blankToNull(v) {
 }
 
 /**
- * The vendor is one choice with two shapes (a vendors row, or free text via
- * "Other…", migration 025). Whenever a body mentions either key, both
- * columns are written from it — otherwise switching an order from a listed
- * vendor to "Other…" would leave the old vendor_id in place alongside it.
+ * Where an order is filed is one choice with three shapes: a vendors row,
+ * free text via "Other…" (migration 025), or a vendor category with the
+ * vendor still TBD (migration 102). Whenever a body mentions any of the
+ * keys, all three columns are written from it — otherwise switching an
+ * order from a listed vendor to "Other…" would leave the old vendor_id in
+ * place alongside it.
  */
+const SOURCE_KEYS = ['vendor_id', 'vendor_other', 'category_id'];
+const mentionsSource = (b) => SOURCE_KEYS.some((k) => b[k] !== undefined);
+
 function readVendor(b) {
   const vendorId = b.vendor_id ? Number(b.vendor_id) : null;
   const vendorOther = blankToNull(b.vendor_other);
-  if (vendorId && vendorOther) {
-    throw badRequest('vendor_id and vendor_other are mutually exclusive — pick one');
+  const categoryId = b.category_id ? Number(b.category_id) : null;
+  if ([vendorId, vendorOther, categoryId].filter((x) => x !== null).length > 1) {
+    throw badRequest('vendor_id, vendor_other and category_id are mutually exclusive — pick one');
   }
-  return { vendorId, vendorOther };
+  return { vendorId, vendorOther, categoryId };
+}
+
+// '' / null clears; anything else must be a positive integer.
+function readOptionalId(v, label) {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw badRequest(`${label} must be an id`);
+  return n;
 }
 
 function readOrderedAt(v) {
@@ -59,6 +74,120 @@ async function assertVendorNameFree(name, exceptId = null) {
   }
 }
 
+async function assertCategoryNameFree(name, exceptId = null) {
+  const { rows } = await query(
+    'SELECT id FROM vendor_categories WHERE lower(name) = lower($1) AND ($2::int IS NULL OR id <> $2)',
+    [name, exceptId],
+  );
+  if (rows[0]) throw conflict(`There's already a category called "${name}"`);
+}
+
+// --- vendor categories ------------------------------------------------------
+// The boxes on Parts / Supplies (migration 102). A vendor sits in at most one;
+// orders get their category through their vendor, except "vendor TBD"
+// orders, which carry it themselves.
+
+// Open to everyone: every vendor picker offers "<category> — vendor TBD".
+// The counts are for Settings.
+router.get('/vendor-categories', asyncHandler(async (req, res) => {
+  const { rows } = await query(
+    `SELECT c.*,
+            (SELECT count(*)::int FROM vendors v WHERE v.category_id = c.id) AS vendor_count,
+            (SELECT count(*)::int FROM parts_orders p
+               LEFT JOIN vendors v ON v.id = p.vendor_id
+              WHERE COALESCE(v.category_id, p.category_id) = c.id
+                AND p.archived = FALSE) AS open_orders
+       FROM vendor_categories c ORDER BY c.sort_order, lower(c.name)`,
+  );
+  res.json(rows);
+}));
+
+router.post('/vendor-categories', requireAdmin, asyncHandler(async (req, res) => {
+  const name = blankToNull((req.body || {}).name);
+  if (!name) throw badRequest('name is required');
+  await assertCategoryNameFree(name);
+  const { rows } = await query(
+    `INSERT INTO vendor_categories (name, sort_order)
+     VALUES ($1, (SELECT COALESCE(max(sort_order), 0) + 10 FROM vendor_categories))
+     RETURNING *`,
+    [name],
+  );
+  res.status(201).json(rows[0]);
+}));
+
+router.patch('/vendor-categories/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const sets = [];
+  const params = [req.params.id];
+  if (b.name !== undefined) {
+    const name = blankToNull(b.name);
+    if (!name) throw badRequest('name cannot be blank');
+    await assertCategoryNameFree(name, Number(req.params.id));
+    params.push(name); sets.push(`name = $${params.length}`);
+  }
+  if (b.sort_order !== undefined) {
+    const n = Number(b.sort_order);
+    if (!Number.isInteger(n)) throw badRequest('sort_order must be an integer');
+    params.push(n); sets.push(`sort_order = $${params.length}`);
+  }
+  if (!sets.length) throw badRequest('Nothing to update');
+  const { rows } = await query(
+    `UPDATE vendor_categories SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, params,
+  );
+  if (!rows[0]) throw notFound('Category not found');
+  res.json(rows[0]);
+}));
+
+// Only an empty category can be deleted -- the FKs are ON DELETE SET NULL,
+// so deleting a full one would quietly scatter its vendors back into their
+// own boxes and turn its vendor-TBD orders into "No vendor". Merge instead.
+router.delete('/vendor-categories/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const { rows: [use] } = await query(
+    `SELECT (SELECT count(*)::int FROM vendors WHERE category_id = $1) AS vendors,
+            (SELECT count(*)::int FROM parts_orders WHERE category_id = $1) AS orders`,
+    [req.params.id],
+  );
+  if (use.vendors || use.orders) {
+    throw conflict('That category still has vendors or vendor-TBD orders — merge it into another instead');
+  }
+  const { rowCount } = await query('DELETE FROM vendor_categories WHERE id = $1', [req.params.id]);
+  if (!rowCount) throw notFound('Category not found');
+  res.json({ deleted: true });
+}));
+
+// Collapse one category into another: its vendors (and through them their
+// orders) and its vendor-TBD orders all move, then it's deleted.
+router.post('/vendor-categories/:id/merge', requireAdmin, asyncHandler(async (req, res) => {
+  const fromId = Number(req.params.id);
+  const intoId = Number((req.body || {}).into_id);
+  if (!Number.isInteger(intoId) || intoId <= 0) throw badRequest('into_id is required');
+  if (fromId === intoId) throw badRequest("Can't merge a category into itself");
+
+  const result = await withTransaction(async (client) => {
+    const { rows } = await client.query(
+      'SELECT id, name FROM vendor_categories WHERE id = ANY($1::int[]) FOR UPDATE', [[fromId, intoId]],
+    );
+    const from = rows.find((r) => r.id === fromId);
+    const into = rows.find((r) => r.id === intoId);
+    if (!from) throw notFound('Category to merge not found');
+    if (!into) throw notFound('Category to merge into not found');
+
+    const movedVendors = await client.query(
+      'UPDATE vendors SET category_id = $2 WHERE category_id = $1', [fromId, intoId],
+    );
+    const movedOrders = await client.query(
+      'UPDATE parts_orders SET category_id = $2, updated_at = now() WHERE category_id = $1',
+      [fromId, intoId],
+    );
+    await client.query('DELETE FROM vendor_categories WHERE id = $1', [fromId]);
+    return {
+      from: from.name, into: into.name,
+      moved_vendors: movedVendors.rowCount, moved_tbd_orders: movedOrders.rowCount,
+    };
+  });
+  res.json(result);
+}));
+
 // --- vendors ----------------------------------------------------------------
 
 // ?all=true (admin, Settings -> Parts vendors) includes hidden vendors and
@@ -66,15 +195,18 @@ async function assertVendorNameFree(name, exceptId = null) {
 router.get('/vendors', asyncHandler(async (req, res) => {
   if (req.query.all === 'true') {
     const { rows } = await query(
-      `SELECT v.*,
+      `SELECT v.*, c.name AS category_name,
               (SELECT count(*)::int FROM parts_orders p
                 WHERE p.vendor_id = v.id AND p.archived = FALSE) AS open_orders
-         FROM vendors v ORDER BY v.active DESC, v.sort_order, v.name`,
+         FROM vendors v LEFT JOIN vendor_categories c ON c.id = v.category_id
+        ORDER BY v.active DESC, v.sort_order, v.name`,
     );
     return res.json(rows);
   }
   const { rows } = await query(
-    'SELECT * FROM vendors WHERE active = TRUE ORDER BY sort_order, name',
+    `SELECT v.*, c.name AS category_name
+       FROM vendors v LEFT JOIN vendor_categories c ON c.id = v.category_id
+      WHERE v.active = TRUE ORDER BY v.sort_order, v.name`,
   );
   return res.json(rows);
 }));
@@ -82,15 +214,16 @@ router.get('/vendors', asyncHandler(async (req, res) => {
 router.post('/vendors', requireAdmin, asyncHandler(async (req, res) => {
   const name = blankToNull((req.body || {}).name);
   if (!name) throw badRequest('name is required');
+  const categoryId = readOptionalId(req.body.category_id, 'category_id') ?? null;
   await assertVendorNameFree(name);
 
   const result = await withTransaction(async (client) => {
     // New vendors go to the bottom unless told otherwise.
     const { rows } = await client.query(
-      `INSERT INTO vendors (name, sort_order)
-       VALUES ($1, COALESCE($2, (SELECT COALESCE(max(sort_order), 0) + 10 FROM vendors)))
+      `INSERT INTO vendors (name, sort_order, category_id)
+       VALUES ($1, COALESCE($2, (SELECT COALESCE(max(sort_order), 0) + 10 FROM vendors)), $3)
        RETURNING *`,
-      [name, req.body.sort_order ?? null],
+      [name, req.body.sort_order ?? null, categoryId],
     );
     // Promote any "Other…" orders that already typed this name, so they
     // join the new vendor's box instead of sitting in a look-alike one.
@@ -125,6 +258,12 @@ router.patch('/vendors/:id', requireAdmin, asyncHandler(async (req, res) => {
   }
   if (b.active !== undefined) {
     params.push(Boolean(b.active)); sets.push(`active = $${params.length}`);
+  }
+  // Moving a vendor between categories is all it takes to move its orders:
+  // they get their category through the vendor (migration 102).
+  const categoryId = readOptionalId(b.category_id, 'category_id');
+  if (categoryId !== undefined) {
+    params.push(categoryId); sets.push(`category_id = $${params.length}`);
   }
   if (!sets.length) throw badRequest('Nothing to update');
   const { rows } = await query(
@@ -241,12 +380,17 @@ router.get('/', asyncHandler(async (req, res) => {
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
 
-  // Grouped by vendor in the UI, so rows for one vendor must be contiguous
-  // (vendor name as a tiebreak covers the "Other…" ones, which have no
-  // sort_order). Within a vendor: still-needed first, then most recently
-  // ordered.
+  // Grouped by category, then vendor, in the UI (PartsOrdersPanel.vue does
+  // the box ordering itself from the sort columns returned here). The ORDER
+  // BY only has to get rows within one vendor right: still-needed first,
+  // then most recently ordered. effective_category_id is the vendor's
+  // category, or the order's own (p.category_id) for vendor-TBD rows
+  // (migration 102).
   const { rows } = await query(
     `SELECT p.*, COALESCE(v.name, p.vendor_other) AS vendor_name,
+            v.sort_order AS vendor_sort_order,
+            COALESCE(v.category_id, p.category_id) AS effective_category_id,
+            c.name AS category_name, c.sort_order AS category_sort_order,
             COALESCE(
               (SELECT json_agg(json_build_object('id', t.id, 'title', t.title))
                  FROM parts_order_tickets pt JOIN tickets t ON t.id = pt.ticket_id
@@ -254,8 +398,9 @@ router.get('/', asyncHandler(async (req, res) => {
               '[]'::json
             ) AS tickets
        FROM parts_orders p LEFT JOIN vendors v ON v.id = p.vendor_id
+       LEFT JOIN vendor_categories c ON c.id = COALESCE(v.category_id, p.category_id)
        ${where}
-      ORDER BY v.sort_order NULLS LAST, lower(COALESCE(v.name, p.vendor_other)) NULLS LAST,
+      ORDER BY c.sort_order NULLS LAST, v.sort_order NULLS LAST, lower(COALESCE(v.name, p.vendor_other)) NULLS LAST,
                (p.status = 'needed') DESC, p.ordered_at DESC NULLS LAST, p.created_at DESC
       LIMIT 1000`,
     params,
@@ -269,18 +414,19 @@ router.post('/', asyncHandler(async (req, res) => {
   if (!item) throw badRequest('item is required');
   const status = b.status || 'needed';
   if (!STATUSES.includes(status)) throw badRequest(`status must be one of: ${STATUSES.join(', ')}`);
-  const { vendorId, vendorOther } = readVendor(b);
+  const { vendorId, vendorOther, categoryId } = readVendor(b);
   const orderedAt = readOrderedAt(b.ordered_at);
 
   const order = await withTransaction(async (client) => {
     const { rows } = await client.query(
-      `INSERT INTO parts_orders (vendor_id, vendor_other, item, quantity, notes, status, ordered_at, created_by)
+      `INSERT INTO parts_orders (vendor_id, vendor_other, item, quantity, notes, status, ordered_at, created_by,
+                                 category_id)
        VALUES ($1,$2,$3,$4,$5,$6,
                CASE WHEN $6 = 'ordered' THEN COALESCE($7::date, ${today(9)}) END,
-               $8)
+               $8, $10)
        RETURNING *`,
       [vendorId, vendorOther, item, blankToNull(b.quantity), blankToNull(b.notes),
-        status, orderedAt, req.user.id, config.shopTimezone],
+        status, orderedAt, req.user.id, config.shopTimezone, categoryId],
     );
     for (const ticketId of b.ticket_ids || []) {
       // eslint-disable-next-line no-await-in-loop
@@ -326,10 +472,11 @@ router.patch('/:id', asyncHandler(async (req, res) => {
     }
     if (b.quantity !== undefined) set('quantity', blankToNull(b.quantity));
     if (b.notes !== undefined) set('notes', blankToNull(b.notes));
-    if (b.vendor_id !== undefined || b.vendor_other !== undefined) {
-      const { vendorId, vendorOther } = readVendor(b);
+    if (mentionsSource(b)) {
+      const { vendorId, vendorOther, categoryId } = readVendor(b);
       set('vendor_id', vendorId);
       set('vendor_other', vendorOther);
+      set('category_id', categoryId);
     }
 
     const status = b.status ?? current.status;

@@ -38,6 +38,8 @@ import { ref, computed, onMounted } from 'vue';
 import api from '../api';
 import { formatYmd } from '../dates';
 import PartsOrderEditForm from './PartsOrderEditForm.vue';
+import VendorSelect from './VendorSelect.vue';
+import { sourcePayload, sourceLabel, isOther } from '../partsVendors';
 
 const props = defineProps({ ticket: { type: Object, required: true } });
 
@@ -48,8 +50,6 @@ const error = ref('');
 const showForm = ref(false);
 const creating = ref(false);
 
-const OTHER_VENDOR = '__other__';
-const vendors = ref([]);
 const form = ref({ vendor_id: '', vendor_other: '', quantity: '', notes: '' });
 
 // Two states now (migration 074) -- delivered/cancelled stay in the pill
@@ -68,7 +68,6 @@ async function load(silent = false) {
 }
 
 onMounted(async () => {
-  vendors.value = await api.get('/parts/vendors');
   await load();
 });
 
@@ -81,10 +80,8 @@ async function createOrder() {
   error.value = '';
   creating.value = true;
   try {
-    const usingOther = form.value.vendor_id === OTHER_VENDOR;
     await api.post('/parts', {
-      vendor_id: usingOther ? null : (form.value.vendor_id || null),
-      vendor_other: usingOther ? form.value.vendor_other.trim() : null,
+      ...sourcePayload(form.value.vendor_id, form.value.vendor_other),
       // Named after the ticket, always -- not user-editable here, same
       // "named after the ticket" rule NewTicketForm.vue's own Vendor Orders
       // section follows for the first order.
@@ -143,13 +140,9 @@ defineExpose({ openForm });
     <div v-if="showForm" class="field-row" style="align-items: end; margin-bottom: 12px">
       <div class="field" style="margin-bottom: 0">
         <label>Vendor</label>
-        <select v-model="form.vendor_id">
-          <option value="">— none —</option>
-          <option v-for="v in vendors" :key="v.id" :value="v.id">{{ v.name }}</option>
-          <option :value="OTHER_VENDOR">Other…</option>
-        </select>
+        <VendorSelect v-model="form.vendor_id" />
       </div>
-      <div v-if="form.vendor_id === OTHER_VENDOR" class="field" style="margin-bottom: 0">
+      <div v-if="isOther(form.vendor_id)" class="field" style="margin-bottom: 0">
         <label>Vendor name</label>
         <input v-model="form.vendor_other" placeholder="New supplier's name" />
       </div>
@@ -177,7 +170,7 @@ defineExpose({ openForm });
         <tbody>
           <template v-for="o in orders" :key="o.id">
           <tr v-if="editingId !== o.id">
-            <td>{{ o.vendor_name || '—' }}</td>
+            <td>{{ sourceLabel(o) || '—' }}</td>
             <td class="small">{{ o.quantity || '—' }}</td>
             <td class="small muted order-notes">{{ o.notes || '—' }}</td>
             <td class="nowrap">
@@ -199,7 +192,7 @@ defineExpose({ openForm });
           <tr v-else class="editing">
             <td colspan="5">
               <PartsOrderEditForm
-                :key="o.id" :order="o" :vendors="vendors" :show-item="false"
+                :key="o.id" :order="o" :show-item="false"
                 @saved="onEdited" @removed="onEdited" @cancel="editingId = null"
               />
             </td>

@@ -20,6 +20,8 @@ import CustomerSearchSelect from '../components/CustomerSearchSelect.vue';
 import AddressFields from '../components/AddressFields.vue';
 import { CUSTOMER_SOURCES, blankAddress } from '../customerSources';
 import DraftNotice from './DraftNotice.vue';
+import VendorSelect from './VendorSelect.vue';
+import { sourcePayload, isOther } from '../partsVendors';
 import { useDraft } from '../drafts';
 
 // Shop-local "today" (the shop is in Chicago) as YYYY-MM-DD -- same
@@ -54,8 +56,6 @@ const createdTicketId = ref(null);
 // vendor_other, so nothing new was needed for it. '__other__' is the same
 // vendor-picker sentinel PartsOrdersPanel.vue uses, resolved into
 // vendor_other (free text) at submit time.
-const OTHER_VENDOR = '__other__';
-const vendors = ref([]);
 const vendorOrdersOpen = ref(false);
 const vendorOrders = ref({
   vendor_id: '', vendor_other: '', quantity: '', notes: '',
@@ -448,7 +448,14 @@ async function applyTicketDraft(v) {
   form.value = v.form;
   newInstrument.value = v.newInstrument;
   vendorOrdersOpen.value = v.vendorOrdersOpen;
-  vendorOrders.value = v.vendorOrders;
+  // A draft saved before vendor categories holds a bare vendor id; the
+  // picker wants 'v:<id>'. ('__other__' from then still works as-is --
+  // isOther()/sourcePayload() accept it.)
+  const legacyId = v.vendorOrders?.vendor_id;
+  vendorOrders.value = {
+    ...v.vendorOrders,
+    vendor_id: /^\d+$/.test(String(legacyId ?? '')) ? `v:${legacyId}` : (legacyId ?? ''),
+  };
   await nextTick();
   // ...then re-apply what those watchers just reacted to.
   form.value.technician_ids = v.form.technician_ids;
@@ -463,7 +470,6 @@ async function applyTicketDraft(v) {
 
 onMounted(async () => {
   defaultTechsByFamily.value = await api.get('/instruments/default-technicians');
-  vendors.value = await api.get('/parts/vendors');
   // Prefer the historical default if it's still active; otherwise fall
   // back to whatever sorts first -- "don't assume a key survives" (N4a).
   const activeCategories = settings.active('ticket_category');
@@ -597,12 +603,10 @@ async function submit() {
     // client-side autoTitlePreview -- for a naming-enforced category
     // whose composed title this form can only ever approximate).
     let vendorOrdersError = '';
-    const usingOtherVendor = vendorOrders.value.vendor_id === OTHER_VENDOR;
     if (vendorOrdersOpen.value && (vendorOrders.value.vendor_id || vendorOrders.value.vendor_other.trim())) {
       try {
         await api.post('/parts', {
-          vendor_id: usingOtherVendor ? null : (vendorOrders.value.vendor_id || null),
-          vendor_other: usingOtherVendor ? vendorOrders.value.vendor_other.trim() : null,
+          ...sourcePayload(vendorOrders.value.vendor_id, vendorOrders.value.vendor_other),
           item: ticket.title,
           quantity: vendorOrders.value.quantity || null,
           notes: vendorOrders.value.notes || null,
@@ -1050,13 +1054,9 @@ async function submit() {
           <div class="field-row" style="align-items: end">
             <div class="field" style="margin-bottom: 0">
               <label>Vendor</label>
-              <select v-model="vendorOrders.vendor_id">
-                <option value="">— none —</option>
-                <option v-for="v in vendors" :key="v.id" :value="v.id">{{ v.name }}</option>
-                <option :value="OTHER_VENDOR">Other…</option>
-              </select>
+              <VendorSelect v-model="vendorOrders.vendor_id" />
             </div>
-            <div v-if="vendorOrders.vendor_id === OTHER_VENDOR" class="field" style="margin-bottom: 0">
+            <div v-if="isOther(vendorOrders.vendor_id)" class="field" style="margin-bottom: 0">
               <label>Vendor name</label>
               <input v-model="vendorOrders.vendor_other" placeholder="New supplier's name" />
             </div>

@@ -18,12 +18,20 @@
  * A ticket-linked order (Vendor Orders, TicketVendorOrders.vue) is just a
  * normal row here too -- its ticket tag shows alongside vendor/status. The
  * row editor is PartsOrderEditForm.vue, shared with that ticket box.
+ *
+ * Boxes (migration 102): one per vendor category, with a subheading per
+ * vendor inside it ("Custom Shop Fabricators" -> "Peterson Plastics"), plus
+ * a "Vendor TBD" subheading for orders filed under the category alone.
+ * Vendors with no category, "Other…" names and unfiled orders keep a box of
+ * their own, as before.
  */
 import { ref, computed, nextTick, onMounted } from 'vue';
 import { RouterLink } from 'vue-router';
 import api from '../api';
 import { formatYmd } from '../dates';
 import PartsOrderEditForm from './PartsOrderEditForm.vue';
+import VendorSelect from './VendorSelect.vue';
+import { sourcePayload, isOther } from '../partsVendors';
 
 const props = defineProps({
   // Dashboard card: drops the filter and the top "new order" form (the card
@@ -31,7 +39,6 @@ const props = defineProps({
   compact: { type: Boolean, default: false },
 });
 
-const OTHER_VENDOR = '__other__';
 const FILTERS = [
   { key: 'needed', label: 'Needed' },
   { key: 'ordered', label: 'Ordered' },
@@ -40,45 +47,63 @@ const FILTERS = [
 const pill = { needed: 'amber', ordered: 'blue' };
 
 const orders = ref([]);
-const vendors = ref([]);
 // Opens on what still needs ordering; ordered items are one click away.
 const filter = ref('needed');
 const error = ref('');
 
-// --- vendor picker helpers ---------------------------------------------------
-// The picker's value is a vendor id, OTHER_VENDOR (reveals a free-text
-// field, migration 025), or '' for none. This converts it to the API's
-// vendor_id / vendor_other pair.
-function vendorPayload(f) {
-  const usingOther = f.vendor_id === OTHER_VENDOR;
-  return {
-    vendor_id: usingOther ? null : (f.vendor_id || null),
-    vendor_other: usingOther ? (f.vendor_other || '').trim() || null : null,
-  };
-}
-
 // --- grouping --------------------------------------------------------------
-// Grouped by vendor *identity*, not display name, so the quick-add on a box
-// knows exactly which vendor to file the new item under (a real vendor vs.
-// an "Other…" name vs. no vendor at all).
+// Boxes and the subheadings inside them are keyed by *identity*, not display
+// name, so a quick-add knows exactly where to file the new item. Each
+// subgroup carries that as `payload` (vendor_id / vendor_other / category_id).
+//
+// Box order: categories (their Settings order), then uncategorized vendors
+// (theirs), then "Other…" names A-Z, then unfiled. Within a category the
+// Vendor TBD subgroup leads -- those still need a vendor picked.
 const grouped = computed(() => {
-  const map = new Map();
+  const boxes = new Map();
+  const box = (key, init) => {
+    if (!boxes.has(key)) boxes.set(key, { key, subs: new Map(), ...init });
+    return boxes.get(key);
+  };
+  const sub = (b, key, init) => {
+    const k = `${b.key}|${key}`;
+    if (!b.subs.has(k)) b.subs.set(k, { key: k, items: [], ...init });
+    return b.subs.get(k);
+  };
+
   for (const o of orders.value) {
-    let key = 'none';
-    if (o.vendor_id) key = `id:${o.vendor_id}`;
-    else if (o.vendor_other) key = `other:${o.vendor_other.trim().toLowerCase()}`;
-    if (!map.has(key)) {
-      map.set(key, {
-        key,
-        name: o.vendor_name || 'No vendor',
-        vendor_id: o.vendor_id || null,
-        vendor_other: o.vendor_id ? null : (o.vendor_other || null),
-        items: [],
+    let g;
+    if (o.effective_category_id) {
+      const b = box(`cat:${o.effective_category_id}`, {
+        name: o.category_name, isCategory: true, rank: [0, o.category_sort_order ?? 0],
       });
+      g = o.vendor_id
+        ? sub(b, `id:${o.vendor_id}`, {
+          name: o.vendor_name, rank: [1, o.vendor_sort_order ?? 0],
+          payload: { vendor_id: o.vendor_id },
+        })
+        : sub(b, 'tbd', {
+          name: 'Vendor TBD', tbd: true, rank: [0, 0],
+          payload: { category_id: o.effective_category_id },
+        });
+    } else if (o.vendor_id) {
+      const b = box(`id:${o.vendor_id}`, { name: o.vendor_name, rank: [1, o.vendor_sort_order ?? 0] });
+      g = sub(b, 'all', { name: o.vendor_name, payload: { vendor_id: o.vendor_id } });
+    } else if (o.vendor_other) {
+      const b = box(`other:${o.vendor_other.trim().toLowerCase()}`, { name: o.vendor_name, rank: [2, 0] });
+      g = sub(b, 'all', { name: o.vendor_name, payload: { vendor_other: o.vendor_other } });
+    } else {
+      const b = box('none', { name: 'No vendor', rank: [3, 0] });
+      g = sub(b, 'all', { name: 'No vendor', payload: {} });
     }
-    map.get(key).items.push(o);
+    g.items.push(o);
   }
-  return [...map.values()];
+
+  const byRank = (a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]
+    || String(a.name).localeCompare(String(b.name));
+  return [...boxes.values()]
+    .sort(byRank)
+    .map((b) => ({ ...b, subs: [...b.subs.values()].sort(byRank) }));
 });
 
 async function load() {
@@ -108,7 +133,7 @@ const form = ref({ vendor_id: '', vendor_other: '', item: '', quantity: '', note
 async function create() {
   const ok = await run(async () => {
     await api.post('/parts', {
-      ...vendorPayload(form.value),
+      ...sourcePayload(form.value.vendor_id, form.value.vendor_other),
       item: form.value.item,
       quantity: form.value.quantity || null,
       notes: form.value.notes || null,
@@ -139,8 +164,7 @@ async function openQuickAdd(group) {
 async function submitQuickAdd(group) {
   const ok = await run(async () => {
     await api.post('/parts', {
-      vendor_id: group.vendor_id,
-      vendor_other: group.vendor_other,
+      ...group.payload,
       item: quick.value.item,
       quantity: quick.value.quantity || null,
       notes: quick.value.notes || null,
@@ -170,11 +194,7 @@ async function markOrdered(o) {
   });
 }
 
-onMounted(async () => {
-  // Both views need the vendor list now -- the edit form's picker.
-  vendors.value = await api.get('/parts/vendors');
-  await load();
-});
+onMounted(load);
 
 defineExpose({ load });
 </script>
@@ -197,13 +217,9 @@ defineExpose({ load });
       <div class="form-line">
         <div class="f">
           <label>Vendor</label>
-          <select v-model="form.vendor_id">
-            <option value="">— none —</option>
-            <option v-for="v in vendors" :key="v.id" :value="v.id">{{ v.name }}</option>
-            <option :value="OTHER_VENDOR">Other…</option>
-          </select>
+          <VendorSelect v-model="form.vendor_id" />
         </div>
-        <div v-if="form.vendor_id === OTHER_VENDOR" class="f">
+        <div v-if="isOther(form.vendor_id)" class="f">
           <label>Vendor name *</label>
           <input v-model="form.vendor_other" required placeholder="New supplier's name" />
         </div>
@@ -230,13 +246,25 @@ defineExpose({ load });
     </div>
 
     <div v-else class="stack">
-      <div v-for="g in grouped" :key="g.key" class="card tight">
+      <div v-for="b in grouped" :key="b.key" class="card tight">
         <div class="row" style="margin-bottom: 12px">
-          <h2 style="margin: 0">{{ g.name }}</h2>
+          <h2 style="margin: 0">{{ b.name }}</h2>
+          <div class="spacer" />
+          <!-- A single-vendor box keeps its + Add up here, as before. -->
+          <button
+            v-if="!b.isCategory" class="small" type="button"
+            :title="`Add another item from ${b.name}`"
+            @click="quickAddFor === b.subs[0].key ? (quickAddFor = null) : openQuickAdd(b.subs[0])"
+          >{{ quickAddFor === b.subs[0].key ? 'Done' : '+ Add' }}</button>
+        </div>
+
+        <div v-for="g in b.subs" :key="g.key" :class="{ 'vendor-sub': b.isCategory }">
+        <div v-if="b.isCategory" class="row sub-head">
+          <h3 :class="{ tbd: g.tbd }">{{ g.name }}</h3>
           <div class="spacer" />
           <button
             class="small" type="button"
-            :title="`Add another item from ${g.name}`"
+            :title="g.tbd ? `Add an item for ${b.name}, vendor TBD` : `Add another item from ${g.name}`"
             @click="quickAddFor === g.key ? (quickAddFor = null) : openQuickAdd(g)"
           >{{ quickAddFor === g.key ? 'Done' : '+ Add' }}</button>
         </div>
@@ -298,7 +326,7 @@ defineExpose({ load });
                 <tr v-else class="editing">
                   <td colspan="6">
                     <PartsOrderEditForm
-                      :key="o.id" :order="o" :vendors="vendors"
+                      :key="o.id" :order="o"
                       @saved="onEdited" @removed="onEdited" @cancel="editingId = null"
                     />
                   </td>
@@ -306,6 +334,7 @@ defineExpose({ load });
               </template>
             </tbody>
           </table>
+        </div>
         </div>
       </div>
     </div>
@@ -341,4 +370,10 @@ tr.editing > td { background: var(--surface-2); }
    box and scrolls sideways. The wrapper is a size container so the edit
    form (PartsOrderEditForm.vue) can pin itself to its visible width. */
 .vendor-table { container-type: inline-size; }
+
+/* Vendor subheadings inside a category box. */
+.vendor-sub + .vendor-sub { margin-top: 16px; }
+.sub-head { margin-bottom: 8px; }
+.sub-head h3 { margin: 0; font-size: 0.95rem; }
+.sub-head h3.tbd { font-style: italic; color: var(--text-dim); }
 </style>

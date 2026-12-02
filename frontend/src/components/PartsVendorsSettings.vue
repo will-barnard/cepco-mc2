@@ -17,12 +17,22 @@
  * on Parts / Supplies. All of the source's orders (open and archived) move
  * to the target, then the source is deleted. "Other…" names get the same
  * treatment in their own table below -- they're boxes on the board too.
+ *
+ * Categories (migration 102) are the boxes on Parts / Supplies, with their
+ * vendors as subheadings. A vendor's Category dropdown files it (and with
+ * it all its orders); merging a category moves its vendors and vendor-TBD
+ * orders into another and deletes it. An empty category can be deleted;
+ * a full one can only be merged, so nothing gets scattered by accident.
  */
 import { ref, computed, onMounted } from 'vue';
 import api from '../api';
+import { invalidateVendorLists } from '../partsVendors';
 
 const vendors = ref([]);
+const categories = ref([]);
 const newName = ref('');
+const newCategoryId = ref('');
+const newCategoryName = ref('');
 const error = ref('');
 const notice = ref('');
 
@@ -32,10 +42,78 @@ const active = computed(() => vendors.value.filter((v) => v.active));
 const hidden = computed(() => vendors.value.filter((v) => !v.active));
 
 async function load() {
-  [vendors.value, others.value] = await Promise.all([
+  // Every picker's shared copy of the lists is stale after any change here.
+  invalidateVendorLists();
+  [vendors.value, others.value, categories.value] = await Promise.all([
     api.get('/parts/vendors', { all: 'true' }),
     api.get('/parts/vendors/other'),
+    api.get('/parts/vendor-categories'),
   ]);
+}
+
+// --- categories -------------------------------------------------------------
+function addCategory() {
+  const name = newCategoryName.value.trim();
+  if (!name) return;
+  run(async () => {
+    await api.post('/parts/vendor-categories', { name });
+    newCategoryName.value = '';
+    await load();
+  });
+}
+
+function renameCategory(c, value) {
+  const name = value.trim();
+  if (!name || name === c.name) return;
+  run(async () => {
+    await api.patch(`/parts/vendor-categories/${c.id}`, { name });
+    await load();
+  });
+}
+
+// Same renumber-in-tens approach as vendor ordering below.
+function moveCategory(i, dir) {
+  run(async () => {
+    const list = [...categories.value];
+    [list[i], list[i + dir]] = [list[i + dir], list[i]];
+    const changes = list
+      .map((c, idx) => ({ c, sort: (idx + 1) * 10 }))
+      .filter(({ c, sort }) => c.sort_order !== sort);
+    await Promise.all(changes.map(({ c, sort }) => api.patch(`/parts/vendor-categories/${c.id}`, { sort_order: sort })));
+    await load();
+  });
+}
+
+function deleteCategory(c) {
+  if (!confirm(`Delete the empty category "${c.name}"?`)) return;
+  run(async () => {
+    await api.del(`/parts/vendor-categories/${c.id}`);
+    await load();
+  });
+}
+
+function mergeCategory(c) {
+  const into = categories.value.find((x) => x.id === Number(mergeInto.value));
+  if (!into) return;
+  if (!confirm(`Merge "${c.name}" into "${into.name}"?\n\n`
+    + `Its ${plural(c.vendor_count, 'vendor')} and their orders move to ${into.name}, `
+    + `and ${c.name} is removed. This can't be undone.`)) return;
+  run(async () => {
+    const r = await api.post(`/parts/vendor-categories/${c.id}/merge`, { into_id: into.id });
+    mergingKey.value = null;
+    await load();
+    notice.value = `Merged ${r.from} into ${r.into} — moved ${plural(r.moved_vendors, 'vendor')}`
+      + (r.moved_tbd_orders ? ` and ${plural(r.moved_tbd_orders, 'vendor-TBD order')}.` : '.');
+  });
+}
+
+// Filing a vendor under a category moves all its orders with it -- they
+// get their category through the vendor.
+function setCategory(v, value) {
+  run(async () => {
+    await api.patch(`/parts/vendors/${v.id}`, { category_id: value || null });
+    await load();
+  });
 }
 
 // --- merge ------------------------------------------------------------------
@@ -133,7 +211,7 @@ function add() {
   const name = newName.value.trim();
   if (!name) return;
   run(async () => {
-    const created = await api.post('/parts/vendors', { name });
+    const created = await api.post('/parts/vendors', { name, category_id: newCategoryId.value || null });
     newName.value = '';
     if (created.moved_orders) {
       notice.value = `Moved ${created.moved_orders} existing "Other…" order${created.moved_orders === 1 ? '' : 's'} under ${created.name}.`;
@@ -156,16 +234,83 @@ onMounted(load);
     <div v-if="error" class="alert" style="margin-bottom: 12px">{{ error }}</div>
     <div v-if="notice" class="alert ok" style="margin-bottom: 12px">{{ notice }}</div>
 
+    <h3 style="margin: 0 0 4px">Categories</h3>
+    <p class="muted small" style="margin-top: 0">
+      Each category is one box on Parts / Supplies, with its vendors as subheadings inside it.
+      Vendors with no category keep a box of their own.
+    </p>
+    <div v-if="categories.length" class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Vendors</th><th>Open orders</th><th>Order</th><th /></tr>
+        </thead>
+        <tbody>
+          <template v-for="(c, i) in categories" :key="c.id">
+            <tr>
+              <td>
+                <input :value="c.name" style="min-width: 200px" @change="renameCategory(c, $event.target.value)" />
+              </td>
+              <td class="small">{{ c.vendor_count || '—' }}</td>
+              <td class="small">{{ c.open_orders || '—' }}</td>
+              <td class="nowrap">
+                <button class="small" :disabled="i === 0" @click="moveCategory(i, -1)">↑</button>
+                <button class="small" :disabled="i === categories.length - 1" @click="moveCategory(i, 1)">↓</button>
+              </td>
+              <td class="right nowrap">
+                <button
+                  v-if="categories.length > 1" class="small"
+                  @click="startMerge(`cat:${c.id}`)"
+                >Merge…</button>
+                <button
+                  class="small danger" style="margin-left: 6px"
+                  :disabled="!!c.vendor_count"
+                  :title="c.vendor_count ? 'Has vendors — merge it into another category instead' : ''"
+                  @click="deleteCategory(c)"
+                >Delete</button>
+              </td>
+            </tr>
+            <tr v-if="mergingKey === `cat:${c.id}`" class="merging">
+              <td colspan="5">
+                <form class="row" @submit.prevent="mergeCategory(c)">
+                  <span class="small">Merge <strong>{{ c.name }}</strong> into</span>
+                  <select v-model="mergeInto" required style="max-width: 240px">
+                    <option value="" disabled>Pick a category…</option>
+                    <option
+                      v-for="t in categories.filter((x) => x.id !== c.id)" :key="t.id" :value="t.id"
+                    >{{ t.name }}</option>
+                  </select>
+                  <button class="primary small" type="submit" :disabled="!mergeInto">Merge</button>
+                  <button class="small" type="button" @click="mergingKey = null">Cancel</button>
+                </form>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+    <form class="row" style="margin: 12px 0 20px" @submit.prevent="addCategory">
+      <input v-model="newCategoryName" placeholder="New category, e.g. Custom Shop Fabricators" style="max-width: 320px" />
+      <button type="submit" :disabled="!newCategoryName.trim()">Add category</button>
+    </form>
+
+    <h3 style="margin: 0 0 8px">Vendors</h3>
+
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>Name</th><th>Open orders</th><th>Order</th><th>State</th><th /></tr>
+          <tr><th>Name</th><th>Category</th><th>Open orders</th><th>Order</th><th>State</th><th /></tr>
         </thead>
         <tbody>
           <template v-for="(v, i) in active" :key="v.id">
           <tr>
             <td>
               <input :value="v.name" style="min-width: 200px" @change="rename(v, $event.target.value)" />
+            </td>
+            <td>
+              <select :value="v.category_id || ''" @change="setCategory(v, $event.target.value)">
+                <option value="">— none —</option>
+                <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+              </select>
             </td>
             <td class="small">{{ v.open_orders || '—' }}</td>
             <td class="nowrap">
@@ -179,7 +324,7 @@ onMounted(load);
             </td>
           </tr>
           <tr v-if="mergingKey === `id:${v.id}`" class="merging">
-            <td colspan="5">
+            <td colspan="6">
               <form class="row" @submit.prevent="mergeVendor(v)">
                 <span class="small">Merge <strong>{{ v.name }}</strong> into</span>
                 <select v-model="mergeInto" required style="max-width: 240px">
@@ -201,6 +346,12 @@ onMounted(load);
             <td>
               <input :value="v.name" style="min-width: 200px" @change="rename(v, $event.target.value)" />
             </td>
+            <td>
+              <select :value="v.category_id || ''" @change="setCategory(v, $event.target.value)">
+                <option value="">— none —</option>
+                <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+              </select>
+            </td>
             <td class="small">{{ v.open_orders || '—' }}</td>
             <td />
             <td><span class="pill slate">Hidden</span></td>
@@ -210,7 +361,7 @@ onMounted(load);
             </td>
           </tr>
           <tr v-if="mergingKey === `id:${v.id}`" class="merging">
-            <td colspan="5">
+            <td colspan="6">
               <form class="row" @submit.prevent="mergeVendor(v)">
                 <span class="small">Merge <strong>{{ v.name }}</strong> into</span>
                 <select v-model="mergeInto" required style="max-width: 240px">
@@ -228,7 +379,7 @@ onMounted(load);
           </tr>
           </template>
           <tr v-if="!vendors.length">
-            <td colspan="5" class="muted small">No vendors yet.</td>
+            <td colspan="6" class="muted small">No vendors yet.</td>
           </tr>
         </tbody>
       </table>
@@ -236,6 +387,10 @@ onMounted(load);
 
     <form class="row" style="margin-top: 12px" @submit.prevent="add">
       <input v-model="newName" placeholder="New vendor name" style="max-width: 280px" />
+      <select v-if="categories.length" v-model="newCategoryId" style="max-width: 240px">
+        <option value="">No category</option>
+        <option v-for="c in categories" :key="c.id" :value="c.id">In: {{ c.name }}</option>
+      </select>
       <button type="submit" :disabled="!newName.trim()">Add</button>
     </form>
 
