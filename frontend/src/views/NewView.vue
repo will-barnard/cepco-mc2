@@ -45,7 +45,9 @@ function selectTab(key) {
 </script>
 
 <template>
-  <div class="page" style="max-width: 900px">
+  <!-- Full .page width (1400px) for the ticket form's two columns and the
+       parts tables; New Task is a short list, so it keeps the old 900px. -->
+  <div class="page">
     <div class="page-head">
       <h1>+ New</h1>
     </div>
@@ -59,7 +61,7 @@ function selectTab(key) {
     </div>
     <div class="folder-tab-panel">
       <NewTicketForm v-if="activeTab === 'ticket'" />
-      <NewTaskPanel v-else-if="activeTab === 'task'" />
+      <NewTaskPanel v-else-if="activeTab === 'task'" style="max-width: 860px" />
       <PartsOrdersPanel v-else />
     </div>
   </div>

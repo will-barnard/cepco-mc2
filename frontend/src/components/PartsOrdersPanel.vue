@@ -296,10 +296,10 @@ defineExpose({ load });
             <tbody>
               <template v-for="o in g.items" :key="o.id">
                 <tr v-if="editingId !== o.id">
-                  <td>{{ o.item }}</td>
-                  <td class="small">{{ o.quantity || '—' }}</td>
-                  <td class="small muted order-notes">{{ o.notes || '—' }}</td>
-                  <td class="small">
+                  <td class="c-item">{{ o.item }}</td>
+                  <td :class="['small c-qty', { 'is-empty': !o.quantity }]">{{ o.quantity || '—' }}</td>
+                  <td :class="['small muted order-notes c-notes', { 'is-empty': !o.notes }]">{{ o.notes || '—' }}</td>
+                  <td :class="['small c-ticket', { 'is-empty': !o.tickets?.length }]">
                     <template v-if="o.tickets?.length">
                       <RouterLink
                         v-for="t in o.tickets" :key="t.id"
@@ -309,13 +309,13 @@ defineExpose({ load });
                     </template>
                     <span v-else class="muted">—</span>
                   </td>
-                  <td class="nowrap">
+                  <td class="nowrap c-status">
                     <span :class="['pill', pill[o.status] || 'slate']">{{ o.status }}</span>
                     <span v-if="o.status === 'ordered' && o.ordered_at" class="small muted" style="margin-left: 6px">
                       {{ formatYmd(o.ordered_at) }}
                     </span>
                   </td>
-                  <td class="right nowrap">
+                  <td class="right nowrap c-actions">
                     <button v-if="o.status === 'needed'" class="small" @click="markOrdered(o)">
                       Mark ordered
                     </button>
@@ -370,6 +370,62 @@ tr.editing > td { background: var(--surface-2); }
    box and scrolls sideways. The wrapper is a size container so the edit
    form (PartsOrderEditForm.vue) can pin itself to its visible width. */
 .vendor-table { container-type: inline-size; }
+
+/* On a wide screen every vendor's table uses the same column widths, so a
+   category box's subheadings line up instead of each table sizing itself to
+   its own content. Below that the tables size naturally (and scroll). The
+   status cell may wrap here: "ordered" + its date shouldn't spill into the
+   buttons. */
+@container (min-width: 860px) {
+  .vendor-table table { table-layout: fixed; width: 100%; }
+  /* The last (buttons) column gets the remaining ~20%. */
+  .vendor-table th:nth-child(1) { width: 25%; }
+  .vendor-table th:nth-child(2) { width: 6%; }
+  .vendor-table th:nth-child(3) { width: 28%; }
+  .vendor-table th:nth-child(4) { width: 8%; }
+  .vendor-table th:nth-child(5) { width: 13%; }
+  .vendor-table td:nth-child(5) { white-space: normal; }
+  .vendor-table td { overflow-wrap: anywhere; }
+}
+
+/* Phone-width: each order is a stacked card instead of a table row that
+   scrolls sideways (where item and notes got squeezed to a word a line).
+     item ............ status
+     notes
+     Qty 2  #483 ..... buttons
+   Empty qty / notes / ticket are dropped rather than shown as "—". Queried
+   on the table's own box (.vendor-table), so the dashboard card gets it
+   too whenever it's narrow. */
+@container (max-width: 599px) {
+  .vendor-table table, .vendor-table tbody { display: block; }
+  .vendor-table thead { display: none; }
+  .vendor-table tr {
+    display: grid;
+    /* The buttons span the 1fr column too, so they don't widen the
+       status column and squeeze the item name. */
+    grid-template-columns: auto auto 1fr auto;
+    grid-template-areas:
+      "item   item   item    status"
+      "notes  notes  notes   notes"
+      "qty    ticket actions actions";
+    align-items: center;
+    gap: 6px 12px;
+    padding: 12px 2px;
+    border-bottom: 1px solid var(--border);
+  }
+  .vendor-table td { display: block; padding: 0; border: 0; }
+  .vendor-table .c-item { grid-area: item; font-weight: 600; }
+  .vendor-table .c-status { grid-area: status; justify-self: end; text-align: right; white-space: normal; }
+  .vendor-table .c-notes { grid-area: notes; }
+  .vendor-table .c-qty { grid-area: qty; }
+  .vendor-table .c-qty::before { content: 'Qty '; color: var(--text-dim); }
+  .vendor-table .c-ticket { grid-area: ticket; }
+  .vendor-table .c-actions { grid-area: actions; justify-self: end; }
+  .vendor-table .is-empty { display: none; }
+  /* The edit form's row stays a plain full-width block. */
+  .vendor-table tr.editing { display: block; padding: 0; }
+  .vendor-table tr.editing > td { padding: 12px 10px; }
+}
 
 /* Vendor subheadings inside a category box. */
 .vendor-sub + .vendor-sub { margin-top: 16px; }

@@ -714,211 +714,229 @@ async function submit() {
 </script>
 
 <template>
-  <div style="max-width: 780px">
-    <form class="card" @submit.prevent="submit">
+  <div>
+    <form class="card ticket-form" @submit.prevent="submit">
       <DraftNotice :draft="ticketDraft" />
-      <div class="field">
-        <label>Category *</label>
-        <div class="row">
-          <button
-            v-for="c in settings.topLevel('ticket_category')" :key="c.key"
-            type="button" class="small" :class="{ primary: form.category_key === c.key }"
-            @click="pickCategory(c.key)"
-          >{{ c.label }}</button>
+
+      <!-- Two columns once the form is wide enough (desktop): the job on the
+           left, who it's for on the right; notes, shipping, extra
+           instruments and vendor orders run full width below. Narrow
+           (mobile) it's one column in the original order -- job, customer
+           & instrument, then assignment & dates -- via grid areas rather
+           than reordered markup. -->
+      <div class="ticket-layout">
+        <div class="tl-job">
+          <div class="field">
+            <label>Category *</label>
+            <div class="row">
+              <button
+                v-for="c in settings.topLevel('ticket_category')" :key="c.key"
+                type="button" class="small" :class="{ primary: form.category_key === c.key }"
+                @click="pickCategory(c.key)"
+              >{{ c.label }}</button>
+            </div>
+          </div>
+
+          <!-- N2c: only appears once the chosen category actually has children
+               (N2a) — Repairs & Restoration's Custom Shop/Inventory
+               Restorations, SideQuests' Hunt/R&D/Outreach/Other. Optional: the
+               parent category is a perfectly good bucket on its own. -->
+          <div v-if="subcategoryOptions.length" class="field">
+            <label>Sub-category</label>
+            <div class="row">
+              <button
+                v-for="c in subcategoryOptions" :key="c.key"
+                type="button" class="small" :class="{ primary: form.subcategory_key === c.key }"
+                @click="pickSubcategory(c.key)"
+              >{{ c.label }}</button>
+            </div>
+          </div>
+          <div v-if="selectedSubcategory?.meta?.allow_free_text" class="field">
+            <label>{{ selectedSubcategory.label }} — what is it? *</label>
+            <input v-model="form.subcategory_other_text" placeholder="e.g. estate sale walkthrough" />
+          </div>
+
+          <div class="field">
+            <label>Title{{ namingEnforced || autoTitlePreview ? '' : ' *' }}</label>
+            <input
+              v-if="namingEnforced"
+              :value="autoTitlePreview" disabled
+              :title="usesTicketName
+                ? `This category uses a standardized name (Settings → Ticket naming) — fill in ${naming.nameLabel} below.`
+                : 'This category uses a standardized name (Settings → Ticket naming) — nothing to type here.'"
+            />
+            <input
+              v-else
+              v-model="form.title"
+              :required="!autoTitlePreview"
+              :placeholder="autoTitlePreview || 'e.g. Steve Dawson — Wurlitzer 200A full resto'"
+            />
+            <!-- N1: only shown once there's actually something to preview — a
+                 blank title plus no customer/instrument is still a hard error
+                 (submit() above), same as before this packet. Not shown at all
+                 once naming_enforced -- the disabled field above already shows
+                 exactly what the ticket will be titled, live. -->
+            <p v-if="!namingEnforced && !namingPrefill && autoTitlePreview && !form.title.trim()" class="muted small" style="margin: 4px 0 0">
+              Left blank, this ticket will be titled "{{ autoTitlePreview }}".
+            </p>
+          </div>
+
+          <!-- Naming panel (migration 057): the free-text slot this category's
+               standardized template folds in via {ticket_name} -- e.g.
+               "Housekeeping: Mop the floors". Only appears once usesTicketName
+               says the template actually does something with it; every other
+               Standardize category has nothing here to type. -->
+          <div v-if="usesTicketName" class="field">
+            <label>{{ naming.nameLabel }} *</label>
+            <input v-model="form.ticket_name" :placeholder="naming.nameFromInstrument ? 'Picked up from the instrument below, or type it' : ''" />
+            <p class="muted small" style="margin: 4px 0 0">
+              Filled into the standardized title above as you type.
+            </p>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label>Priority *</label>
+              <!-- Wraps the checkboxes under the select when the column is
+                   narrow (two-column layout on a laptop) instead of
+                   squeezing the select to nothing. -->
+              <div class="row" style="flex-wrap: wrap; row-gap: 6px">
+                <select v-model="form.priority_key" required style="flex: 1 1 7.5em; min-width: 7.5em">
+                  <option v-for="p in settings.active('priority_tier')" :key="p.key" :value="p.key">
+                    {{ p.label }}
+                  </option>
+                </select>
+                <label class="checkbox nowrap" style="margin: 0">
+                  <input v-model="form.fast_track" type="checkbox" />
+                  <span>Lite</span>
+                </label>
+                <label class="checkbox nowrap" style="margin: 0">
+                  <input v-model="form.custom_shop" type="checkbox" />
+                  <span>Custom Shop</span>
+                </label>
+              </div>
+            </div>
+            <div class="field">
+              <label>Status</label>
+              <select v-model="form.status_key" @change="statusTouched = true">
+                <option v-for="s in statusOptions" :key="s.key" :value="s.key">
+                  {{ s.label }}
+                </option>
+              </select>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <!-- N2c: only appears once the chosen category actually has children
-           (N2a) — Repairs & Restoration's Custom Shop/Inventory
-           Restorations, SideQuests' Hunt/R&D/Outreach/Other. Optional: the
-           parent category is a perfectly good bucket on its own. -->
-      <div v-if="subcategoryOptions.length" class="field">
-        <label>Sub-category</label>
-        <div class="row">
-          <button
-            v-for="c in subcategoryOptions" :key="c.key"
-            type="button" class="small" :class="{ primary: form.subcategory_key === c.key }"
-            @click="pickSubcategory(c.key)"
-          >{{ c.label }}</button>
-        </div>
-      </div>
-      <div v-if="selectedSubcategory?.meta?.allow_free_text" class="field">
-        <label>{{ selectedSubcategory.label }} — what is it? *</label>
-        <input v-model="form.subcategory_other_text" placeholder="e.g. estate sale walkthrough" />
-      </div>
+        <div class="tl-who">
+          <div class="field">
+            <label>Customer</label>
+            <CustomerSearchSelect
+              v-model="form.customer_id" :disabled="newCustomer.enabled"
+              placeholder="Search customers (leave blank for internal / inventory)…"
+              @change="onCustomerChange"
+            />
+          </div>
 
-      <div class="field">
-        <label>Title{{ namingEnforced || autoTitlePreview ? '' : ' *' }}</label>
-        <input
-          v-if="namingEnforced"
-          :value="autoTitlePreview" disabled
-          :title="usesTicketName
-            ? `This category uses a standardized name (Settings → Ticket naming) — fill in ${naming.nameLabel} below.`
-            : 'This category uses a standardized name (Settings → Ticket naming) — nothing to type here.'"
-        />
-        <input
-          v-else
-          v-model="form.title"
-          :required="!autoTitlePreview"
-          :placeholder="autoTitlePreview || 'e.g. Steve Dawson — Wurlitzer 200A full resto'"
-        />
-        <!-- N1: only shown once there's actually something to preview — a
-             blank title plus no customer/instrument is still a hard error
-             (submit() above), same as before this packet. Not shown at all
-             once naming_enforced -- the disabled field above already shows
-             exactly what the ticket will be titled, live. -->
-        <p v-if="!namingEnforced && !namingPrefill && autoTitlePreview && !form.title.trim()" class="muted small" style="margin: 4px 0 0">
-          Left blank, this ticket will be titled "{{ autoTitlePreview }}".
-        </p>
-      </div>
+          <div class="field">
+            <label class="checkbox">
+              <input v-model="newCustomer.enabled" type="checkbox" />
+              <span>Add a new customer instead</span>
+            </label>
+          </div>
 
-      <!-- Naming panel (migration 057): the free-text slot this category's
-           standardized template folds in via {ticket_name} -- e.g.
-           "Housekeeping: Mop the floors". Only appears once usesTicketName
-           says the template actually does something with it; every other
-           Standardize category has nothing here to type. -->
-      <div v-if="usesTicketName" class="field">
-        <label>{{ naming.nameLabel }} *</label>
-        <input v-model="form.ticket_name" :placeholder="naming.nameFromInstrument ? 'Picked up from the instrument below, or type it' : ''" />
-        <p class="muted small" style="margin: 4px 0 0">
-          Filled into the standardized title above as you type.
-        </p>
-      </div>
+          <div v-if="newCustomer.enabled" class="card tight" style="margin-bottom: 14px">
+            <div class="field-row">
+              <div class="field">
+                <label>Name *</label>
+                <input v-model="newCustomer.name" required placeholder="Steve Dawson" />
+              </div>
+              <div class="field">
+                <label>Source</label>
+                <select v-model="newCustomer.source">
+                  <option v-for="src in CUSTOMER_SOURCES" :key="src.value" :value="src.value">{{ src.label }}</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label>Email</label>
+                <input v-model="newCustomer.email" type="email" autocomplete="email" />
+              </div>
+              <div class="field">
+                <label>Phone</label>
+                <input v-model="newCustomer.phone" type="tel" autocomplete="tel" />
+              </div>
+            </div>
+            <AddressFields v-model="newCustomer.address" />
+            <p class="muted small" style="margin: 0">
+              Sent to Xero as this contact's billing address when the customer is created.
+            </p>
+          </div>
 
-      <div class="field-row">
-        <div class="field">
-          <label>Priority *</label>
-          <div class="row" style="flex-wrap: nowrap">
-            <select v-model="form.priority_key" required style="flex: 1; min-width: 0">
-              <option v-for="p in settings.active('priority_tier')" :key="p.key" :value="p.key">
-                {{ p.label }}
+          <!-- Instrument: Brand + Model right on the form (shop feedback) —
+               a returning customer's instruments on file are a shortcut
+               above it, not a gate in front of it. -->
+          <div v-if="instruments.length" class="field">
+            <label>Instrument on file</label>
+            <select v-model="form.instrument_id">
+              <option value="">— new instrument (enter below) —</option>
+              <option v-for="i in instruments" :key="i.id" :value="i.id">
+                {{ refData.familyLabel(i.family) }} · <template v-if="i.nickname">"{{ i.nickname }}" </template>{{ i.model }}
               </option>
             </select>
-            <label class="checkbox nowrap" style="margin: 0">
-              <input v-model="form.fast_track" type="checkbox" />
-              <span>Lite</span>
-            </label>
-            <label class="checkbox nowrap" style="margin: 0">
-              <input v-model="form.custom_shop" type="checkbox" />
-              <span>Custom Shop</span>
-            </label>
+          </div>
+
+          <div v-if="!usingExistingInstrument" class="field-row">
+            <div class="field">
+              <label>Brand</label>
+              <select v-model="newInstrument.family">
+                <option value="">— no instrument —</option>
+                <option v-for="f in refData.families" :key="f" :value="f">{{ refData.familyLabel(f) }}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Model</label>
+              <InstrumentModelPicker :family="newInstrument.family" v-model="newInstrument.model" v-model:model-id="newInstrument.model_id" />
+            </div>
+          </div>
+          <div v-if="!usingExistingInstrument && newInstrument.family" class="field-row">
+            <div class="field">
+              <label>Year</label>
+              <input v-model="newInstrument.year" placeholder="1972" />
+            </div>
+            <div class="field">
+              <label>Serial</label>
+              <input v-model="newInstrument.serial_no" />
+            </div>
+            <div class="field">
+              <label>Nickname</label>
+              <input v-model="newInstrument.nickname" placeholder="e.g. Old Betsy" />
+            </div>
           </div>
         </div>
-        <div class="field">
-          <label>Status</label>
-          <select v-model="form.status_key" @change="statusTouched = true">
-            <option v-for="s in statusOptions" :key="s.key" :value="s.key">
-              {{ s.label }}
-            </option>
-          </select>
-        </div>
-      </div>
 
-      <div class="field">
-        <label>Customer</label>
-        <CustomerSearchSelect
-          v-model="form.customer_id" :disabled="newCustomer.enabled"
-          placeholder="Search customers (leave blank for internal / inventory)…"
-          @change="onCustomerChange"
-        />
-      </div>
+        <div class="tl-sched">
+          <!-- N8: tech level moved to the per-task picker (TicketTasks.vue,
+               after the ticket exists) — a ticket's tasks can span more than
+               one level, which a single ticket-wide field never could. The
+               tech_level_key column stays on tickets (it costs nothing to
+               leave it), it just isn't set here anymore. -->
 
-      <div class="field">
-        <label class="checkbox">
-          <input v-model="newCustomer.enabled" type="checkbox" />
-          <span>Add a new customer instead</span>
-        </label>
-      </div>
-
-      <div v-if="newCustomer.enabled" class="card tight" style="margin-bottom: 14px">
-        <div class="field-row">
           <div class="field">
-            <label>Name *</label>
-            <input v-model="newCustomer.name" required placeholder="Steve Dawson" />
+            <label>Assign to</label>
+            <TechnicianPicker v-model="form.technician_ids" />
           </div>
-          <div class="field">
-            <label>Source</label>
-            <select v-model="newCustomer.source">
-              <option v-for="src in CUSTOMER_SOURCES" :key="src.value" :value="src.value">{{ src.label }}</option>
-            </select>
+
+          <div class="field-row">
+            <div class="field">
+              <label>Date of Order/Queue</label>
+              <input v-model="form.drop_off_date" type="date" />
+            </div>
+            <div class="field">
+              <label>Target date</label>
+              <input v-model="form.due_date" type="date" />
+            </div>
           </div>
-        </div>
-        <div class="field-row">
-          <div class="field">
-            <label>Email</label>
-            <input v-model="newCustomer.email" type="email" autocomplete="email" />
-          </div>
-          <div class="field">
-            <label>Phone</label>
-            <input v-model="newCustomer.phone" type="tel" autocomplete="tel" />
-          </div>
-        </div>
-        <AddressFields v-model="newCustomer.address" />
-        <p class="muted small" style="margin: 0">
-          Sent to Xero as this contact's billing address when the customer is created.
-        </p>
-      </div>
-
-      <!-- Instrument: Brand + Model right on the form (shop feedback) —
-           a returning customer's instruments on file are a shortcut
-           above it, not a gate in front of it. -->
-      <div v-if="instruments.length" class="field">
-        <label>Instrument on file</label>
-        <select v-model="form.instrument_id">
-          <option value="">— new instrument (enter below) —</option>
-          <option v-for="i in instruments" :key="i.id" :value="i.id">
-            {{ refData.familyLabel(i.family) }} · <template v-if="i.nickname">"{{ i.nickname }}" </template>{{ i.model }}
-          </option>
-        </select>
-      </div>
-
-      <div v-if="!usingExistingInstrument" class="field-row">
-        <div class="field">
-          <label>Brand</label>
-          <select v-model="newInstrument.family">
-            <option value="">— no instrument —</option>
-            <option v-for="f in refData.families" :key="f" :value="f">{{ refData.familyLabel(f) }}</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Model</label>
-          <InstrumentModelPicker :family="newInstrument.family" v-model="newInstrument.model" v-model:model-id="newInstrument.model_id" />
-        </div>
-      </div>
-      <div v-if="!usingExistingInstrument && newInstrument.family" class="field-row">
-        <div class="field">
-          <label>Year</label>
-          <input v-model="newInstrument.year" placeholder="1972" />
-        </div>
-        <div class="field">
-          <label>Serial</label>
-          <input v-model="newInstrument.serial_no" />
-        </div>
-        <div class="field">
-          <label>Nickname</label>
-          <input v-model="newInstrument.nickname" placeholder="e.g. Old Betsy" />
-        </div>
-      </div>
-
-      <!-- N8: tech level moved to the per-task picker (TicketTasks.vue,
-           after the ticket exists) — a ticket's tasks can span more than
-           one level, which a single ticket-wide field never could. The
-           tech_level_key column stays on tickets (it costs nothing to
-           leave it), it just isn't set here anymore. -->
-
-      <div class="field">
-        <label>Assign to</label>
-        <TechnicianPicker v-model="form.technician_ids" />
-      </div>
-
-      <div class="field-row">
-        <div class="field">
-          <label>Date of Order/Queue</label>
-          <input v-model="form.drop_off_date" type="date" />
-        </div>
-        <div class="field">
-          <label>Target date</label>
-          <input v-model="form.due_date" type="date" />
         </div>
       </div>
 
@@ -1088,3 +1106,32 @@ async function submit() {
     </form>
   </div>
 </template>
+
+<style scoped>
+/* See the .ticket-layout comment in the template. A container query (not a
+   media query) so the switch follows the form's own width. */
+.ticket-form { container: ticket-form / inline-size; }
+
+@container ticket-form (min-width: 860px) {
+  .ticket-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "job   who"
+      "sched who";
+    /* A tall right column's extra height lands under the dates (the 1fr
+       row), not as a gap between the job fields and the dates. */
+    grid-template-rows: auto 1fr;
+    column-gap: 28px;
+  }
+  .tl-job { grid-area: job; }
+  .tl-sched { grid-area: sched; }
+  .tl-who {
+    grid-area: who;
+    padding-left: 28px;
+    border-left: 1px solid var(--border);
+  }
+  /* Full-width section below the columns starts on a clean line. */
+  .ticket-layout + * { margin-top: 4px; }
+}
+</style>

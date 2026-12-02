@@ -170,16 +170,16 @@ defineExpose({ openForm });
         <tbody>
           <template v-for="o in orders" :key="o.id">
           <tr v-if="editingId !== o.id">
-            <td>{{ sourceLabel(o) || '—' }}</td>
-            <td class="small">{{ o.quantity || '—' }}</td>
-            <td class="small muted order-notes">{{ o.notes || '—' }}</td>
-            <td class="nowrap">
+            <td class="c-vendor">{{ sourceLabel(o) || '—' }}</td>
+            <td :class="['small c-qty', { 'is-empty': !o.quantity }]">{{ o.quantity || '—' }}</td>
+            <td :class="['small muted order-notes c-notes', { 'is-empty': !o.notes }]">{{ o.notes || '—' }}</td>
+            <td class="nowrap c-status">
               <span :class="['pill', pill[o.status] || 'slate']">{{ o.status }}</span>
               <span v-if="o.status === 'ordered' && o.ordered_at" class="small muted" style="margin-left: 6px">
                 {{ formatYmd(o.ordered_at) }}
               </span>
             </td>
-            <td class="right nowrap">
+            <td class="right nowrap c-actions">
               <button v-if="o.status === 'needed'" class="small" @click="setStatus(o, 'ordered')">
                 Mark ordered
               </button>
@@ -219,4 +219,35 @@ textarea.notes { min-height: 64px; }
 tr.editing > td { background: var(--surface-2); }
 /* Lets PartsOrderEditForm.vue pin itself to the visible width (100cqw). */
 .vendor-table { container-type: inline-size; }
+
+/* Phone-width: stacked cards, same idea as PartsOrdersPanel.vue's.
+     vendor .......... status
+     notes
+     Qty 2 ........... buttons */
+@container (max-width: 599px) {
+  .vendor-table table, .vendor-table tbody { display: block; }
+  .vendor-table thead { display: none; }
+  .vendor-table tr {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      "vendor vendor  status"
+      "notes  notes   notes"
+      "qty    actions actions";
+    align-items: center;
+    gap: 6px 12px;
+    padding: 12px 2px;
+    border-bottom: 1px solid var(--border);
+  }
+  .vendor-table td { display: block; padding: 0; border: 0; }
+  .vendor-table .c-vendor { grid-area: vendor; font-weight: 600; }
+  .vendor-table .c-status { grid-area: status; justify-self: end; text-align: right; white-space: normal; }
+  .vendor-table .c-notes { grid-area: notes; }
+  .vendor-table .c-qty { grid-area: qty; }
+  .vendor-table .c-qty::before { content: 'Qty '; color: var(--text-dim); }
+  .vendor-table .c-actions { grid-area: actions; justify-self: end; }
+  .vendor-table .is-empty { display: none; }
+  .vendor-table tr.editing { display: block; padding: 0; }
+  .vendor-table tr.editing > td { padding: 12px 10px; }
+}
 </style>
