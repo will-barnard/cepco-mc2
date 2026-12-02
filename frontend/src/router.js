@@ -57,28 +57,58 @@ const routes = [
   { path: '/ceppys', name: 'ceppys', component: () => import('./views/CeppysView.vue') },
   { path: '/lunch', name: 'friday-lunch', component: () => import('./views/FridayLunchView.vue') },
   { path: '/account', name: 'account', component: () => import('./views/AccountView.vue') },
-  { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue'), meta: { admin: true } },
-  { path: '/settings/qc-templates', name: 'qc-templates', component: () => import('./views/QcTemplatesView.vue'), meta: { admin: true } },
-  { path: '/settings/procedures', name: 'procedures', component: () => import('./views/ProceduresView.vue'), meta: { admin: true } },
+  // Settings: one shell (grouped sidebar) with every section as a child
+  // route -- see views/settings/SettingsLayout.vue and settingsNav.js. The
+  // older standalone pages kept their paths and names, so existing links
+  // still land in the right place. meta.admin on the parent covers every
+  // child (vue-router merges meta down).
   {
-    path: '/settings/instrument-defaults', name: 'instrument-defaults',
-    component: () => import('./views/InstrumentDefaultsView.vue'), meta: { admin: true },
-  },
-  {
-    path: '/settings/recurring-tickets', name: 'recurring-tickets',
-    component: () => import('./views/RecurringTicketsView.vue'), meta: { admin: true },
-  },
-  {
-    path: '/settings/ticket-naming', name: 'ticket-naming',
-    component: () => import('./views/TicketNamingView.vue'), meta: { admin: true },
-  },
-  {
-    path: '/settings/instrument-models', name: 'instrument-models',
-    component: () => import('./views/InstrumentModelsView.vue'), meta: { admin: true },
-  },
-  {
-    path: '/settings/shopify-orders', name: 'shopify-orders',
-    component: () => import('./views/ShopifyOrdersView.vue'), meta: { admin: true },
+    path: '/settings',
+    component: () => import('./views/settings/SettingsLayout.vue'),
+    meta: { admin: true },
+    children: [
+      {
+        // Bare /settings: the section list on a phone; desktop goes straight
+        // to General (same 960px breakpoint as the layout and top nav).
+        path: '', name: 'settings',
+        component: () => import('./views/settings/SettingsIndex.vue'),
+        beforeEnter: () => (window.matchMedia('(min-width: 961px)').matches
+          ? { name: 'settings-general', replace: true } : true),
+      },
+      { path: 'general', name: 'settings-general', component: () => import('./views/settings/SettingsGeneral.vue') },
+      { path: 'staff', name: 'settings-staff', component: () => import('./views/settings/SettingsStaff.vue') },
+      {
+        path: 'ticket-categories', name: 'settings-ticket-categories',
+        component: () => import('./views/settings/SettingsValueList.vue'),
+        props: { category: 'ticket_category', title: 'Ticket categories' },
+      },
+      {
+        path: 'ticket-statuses', name: 'settings-ticket-statuses',
+        component: () => import('./views/settings/SettingsValueList.vue'),
+        props: { category: 'ticket_status', title: 'Ticket statuses' },
+      },
+      {
+        path: 'priority-tiers', name: 'settings-priority-tiers',
+        component: () => import('./views/settings/SettingsValueList.vue'),
+        props: { category: 'priority_tier', title: 'Priority tiers' },
+      },
+      {
+        path: 'tech-levels', name: 'settings-tech-levels',
+        component: () => import('./views/settings/SettingsValueList.vue'),
+        props: { category: 'tech_level', title: 'Tech levels' },
+      },
+      { path: 'ticket-naming', name: 'ticket-naming', component: () => import('./views/TicketNamingView.vue') },
+      { path: 'recurring-tickets', name: 'recurring-tickets', component: () => import('./views/RecurringTicketsView.vue') },
+      { path: 'qc-templates', name: 'qc-templates', component: () => import('./views/QcTemplatesView.vue') },
+      { path: 'procedures', name: 'procedures', component: () => import('./views/ProceduresView.vue') },
+      { path: 'queue-split', name: 'settings-queue-split', component: () => import('./views/settings/SettingsQueueSplit.vue') },
+      { path: 'instrument-models', name: 'instrument-models', component: () => import('./views/InstrumentModelsView.vue') },
+      { path: 'instrument-defaults', name: 'instrument-defaults', component: () => import('./views/InstrumentDefaultsView.vue') },
+      { path: 'inventory-audit', name: 'settings-inventory-audit', component: () => import('./views/settings/SettingsInventoryAudit.vue') },
+      { path: 'vendors', name: 'settings-vendors', component: () => import('./views/settings/SettingsVendors.vue') },
+      { path: 'shopify-orders', name: 'shopify-orders', component: () => import('./views/ShopifyOrdersView.vue') },
+      { path: 'xero', name: 'settings-xero', component: () => import('./views/settings/SettingsXero.vue') },
+    ],
   },
   // Public: opened from the confirm/decline link in a customer-quote
   // email (backend/src/templates/quoteEmail.js). `alwaysPublic` keeps the

@@ -161,7 +161,6 @@ async function removeNode(n) {
         </p>
       </div>
       <div class="row">
-        <RouterLink class="btn small" :to="{ name: 'settings' }">← Settings</RouterLink>
         <button class="small" @click="showNew ? (showNew = false) : openNew()" :disabled="!family">
           {{ showNew ? 'Cancel' : '+ New node' }}
         </button>

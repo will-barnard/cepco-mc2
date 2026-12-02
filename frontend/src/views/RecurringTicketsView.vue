@@ -157,7 +157,6 @@ function fmtLastGenerated(t) {
         </p>
       </div>
       <div class="row">
-        <RouterLink class="btn small" :to="{ name: 'settings' }">← Settings</RouterLink>
         <button class="small" @click="showNew ? (showNew = false) : openNew()">
           {{ showNew ? 'Cancel' : '+ New template' }}
         </button>

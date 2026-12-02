@@ -94,7 +94,6 @@ onMounted(load);
           type is picked — still fully editable per-ticket before it's created.
         </p>
       </div>
-      <RouterLink class="btn small" :to="{ name: 'settings' }">← Settings</RouterLink>
     </div>
 
     <div v-if="error" class="alert" style="margin-bottom: 16px">{{ error }}</div>

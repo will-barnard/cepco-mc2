@@ -172,7 +172,6 @@ const modeHelp = (mode) => NAMING_MODES.find((m) => m.value === mode)?.descripti
           their own title or has to use the generated one.
         </p>
       </div>
-      <RouterLink class="btn small" :to="{ name: 'settings' }">← Settings</RouterLink>
     </div>
 
     <div v-if="error" class="alert" style="margin-bottom: 16px">{{ error }}</div>

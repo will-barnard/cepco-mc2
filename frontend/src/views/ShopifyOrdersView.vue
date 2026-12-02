@@ -28,6 +28,25 @@ const loading = ref(true);
 const error = ref('');
 const notice = ref('');
 
+// Which ticket_category a new Shopify order is filed under when no tag rule
+// says otherwise: a shop_config row whose meta.value is the category key.
+const defaultCategoryRow = computed(
+  () => (settings.data.shop_config || []).find((r) => r.key === 'shopify_default_category') || null,
+);
+async function setDefaultCategory(categoryKey) {
+  error.value = '';
+  notice.value = '';
+  try {
+    await api.patch(`/settings/${defaultCategoryRow.value.id}`, {
+      meta: { ...defaultCategoryRow.value.meta, value: categoryKey },
+    });
+    notice.value = 'Incoming Shopify orders will now be filed under this category.';
+    await settings.load(true);
+  } catch (err) {
+    error.value = err.message;
+  }
+}
+
 const intake = ref({});
 const rules = ref([]);
 const connection = ref({});
@@ -264,11 +283,9 @@ onBeforeUnmount(() => clearInterval(timer));
       <div>
         <h1 style="margin-bottom: 4px">Shopify orders</h1>
         <p class="muted small" style="margin: 0">
-          What happens when an order is placed in Shopify. The default ticket's category is set under
-          Settings → Shop configuration.
+          What happens when an order is placed in Shopify.
         </p>
       </div>
-      <RouterLink class="btn small" :to="{ name: 'settings' }">← Settings</RouterLink>
     </div>
 
     <div v-if="error" class="alert" style="margin-bottom: 16px">{{ error }}</div>
@@ -328,6 +345,20 @@ onBeforeUnmount(() => clearInterval(timer));
               <span class="muted small" style="display: block">{{ s.hint }}</span>
             </span>
           </label>
+        </div>
+        <!-- Moved here from Settings -> General (it was "Shop configuration"):
+             same shop_config row, so nothing about how orders read it changed. -->
+        <div v-if="defaultCategoryRow" class="field" style="max-width: 340px; margin: 14px 0 0">
+          <label>Default ticket category</label>
+          <select :value="defaultCategoryRow.meta.value" @change="setDefaultCategory($event.target.value)">
+            <option
+              v-for="cat in (settings.data.ticket_category || []).filter((c) => !c.retired)"
+              :key="cat.key" :value="cat.key"
+            >{{ cat.label }}</option>
+          </select>
+          <p class="muted small" style="margin: 4px 0 0">
+            Used for an order's ticket when no tag rule below picks a category.
+          </p>
         </div>
       </div>
 

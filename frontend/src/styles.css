@@ -409,7 +409,7 @@ label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 
   .rename-menu { position: fixed; left: 16px; right: 16px; top: 72px; width: auto; max-width: none; }
 }
 
-/* --- status category checkboxes (SettingsView.vue) ------------------------
+/* --- status category checkboxes (views/settings/SettingsValueList.vue) ------------------------
    Desktop: wrap within a capped width so the "Applies to" column stays
    compact instead of stretching the whole table. Mobile: that table already
    scrolls horizontally (.table-wrap below), so past this breakpoint the row

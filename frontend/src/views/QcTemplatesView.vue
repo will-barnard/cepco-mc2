@@ -189,7 +189,6 @@ async function saveItems(t) {
           leave it blank to apply to every type that doesn't have its own.
         </p>
       </div>
-      <RouterLink class="btn small" :to="{ name: 'settings' }">← Settings</RouterLink>
     </div>
 
     <div v-if="error" class="alert" style="margin-bottom: 16px">{{ error }}</div>

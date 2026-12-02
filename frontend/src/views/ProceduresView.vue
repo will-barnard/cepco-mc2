@@ -219,10 +219,10 @@ function updatePartsVariant(p, key, value) {
         <p class="muted small" style="margin: 0">
           The price/hours catalog the Estimates builder picks from for each instrument type.
           Hours-based procedures bill out at the shop rate
-          <strong v-if="laborRate">(${{ Number(laborRate).toFixed(2) }}/hr, set on Settings above)</strong>.
+          <strong v-if="laborRate">(${{ Number(laborRate).toFixed(2) }}/hr, set under
+          <RouterLink :to="{ name: 'settings-general' }">General</RouterLink>)</strong>.
         </p>
       </div>
-      <RouterLink class="btn small" :to="{ name: 'settings' }">← Settings</RouterLink>
     </div>
 
     <div v-if="error" class="alert" style="margin-bottom: 16px">{{ error }}</div>
