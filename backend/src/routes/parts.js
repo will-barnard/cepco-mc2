@@ -135,6 +135,89 @@ router.patch('/vendors/:id', requireAdmin, asyncHandler(async (req, res) => {
   res.json(rows[0]);
 }));
 
+/**
+ * Merge one vendor into another, to collapse look-alike boxes on Parts /
+ * Supplies ("StewMac" into "Stewart-MacDonald"). Every order filed under
+ * the source moves to the target -- open ones and the archived history
+ * alike, so nothing is left pointing at a vendor that no longer exists --
+ * and then the source row is deleted. The delete is safe here (unlike a bare
+ * DELETE, see PATCH below) because by then no order references it.
+ */
+router.post('/vendors/:id/merge', requireAdmin, asyncHandler(async (req, res) => {
+  const fromId = Number(req.params.id);
+  const intoId = Number((req.body || {}).into_id);
+  if (!Number.isInteger(intoId) || intoId <= 0) throw badRequest('into_id is required');
+  if (fromId === intoId) throw badRequest("Can't merge a vendor into itself");
+
+  const result = await withTransaction(async (client) => {
+    const { rows } = await client.query(
+      'SELECT id, name FROM vendors WHERE id = ANY($1::int[]) FOR UPDATE', [[fromId, intoId]],
+    );
+    const from = rows.find((r) => r.id === fromId);
+    const into = rows.find((r) => r.id === intoId);
+    if (!from) throw notFound('Vendor to merge not found');
+    if (!into) throw notFound('Vendor to merge into not found');
+
+    const moved = await client.query(
+      `UPDATE parts_orders SET vendor_id = $2, updated_at = now()
+        WHERE vendor_id = $1
+       RETURNING archived`,
+      [fromId, intoId],
+    );
+    await client.query('DELETE FROM vendors WHERE id = $1', [fromId]);
+    return {
+      from: from.name,
+      into: into.name,
+      moved_orders: moved.rowCount,
+      moved_open: moved.rows.filter((r) => !r.archived).length,
+    };
+  });
+  res.json(result);
+}));
+
+// "Other…" names (free text, migration 025) are boxes on Parts / Supplies
+// too, so they're part of the clutter merging is meant to clear. Grouped the
+// same way PartsOrdersPanel.vue groups them: trimmed, case-insensitive.
+router.get('/vendors/other', requireAdmin, asyncHandler(async (req, res) => {
+  const { rows } = await query(
+    `SELECT min(trim(vendor_other)) AS name,
+            count(*)::int AS orders,
+            count(*) FILTER (WHERE archived = FALSE)::int AS open_orders
+       FROM parts_orders
+      WHERE vendor_id IS NULL AND trim(COALESCE(vendor_other, '')) <> ''
+      GROUP BY lower(trim(vendor_other))
+      ORDER BY count(*) FILTER (WHERE archived = FALSE) DESC, min(trim(vendor_other))`,
+  );
+  res.json(rows);
+}));
+
+// File every order under an "Other…" name under a real vendor instead.
+router.post('/vendors/merge-other', requireAdmin, asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const name = blankToNull(b.name);
+  const intoId = Number(b.into_id);
+  if (!name) throw badRequest('name is required');
+  if (!Number.isInteger(intoId) || intoId <= 0) throw badRequest('into_id is required');
+
+  const result = await withTransaction(async (client) => {
+    const { rows: [into] } = await client.query('SELECT id, name FROM vendors WHERE id = $1', [intoId]);
+    if (!into) throw notFound('Vendor to merge into not found');
+    const moved = await client.query(
+      `UPDATE parts_orders SET vendor_id = $1, vendor_other = NULL, updated_at = now()
+        WHERE vendor_id IS NULL AND lower(trim(vendor_other)) = lower($2)
+       RETURNING archived`,
+      [intoId, name],
+    );
+    return {
+      from: name,
+      into: into.name,
+      moved_orders: moved.rowCount,
+      moved_open: moved.rows.filter((r) => !r.archived).length,
+    };
+  });
+  res.json(result);
+}));
+
 // --- orders -----------------------------------------------------------------
 
 router.get('/', asyncHandler(async (req, res) => {

@@ -1064,10 +1064,10 @@ async function submit() {
               <label>Quantity</label>
               <input v-model="vendorOrders.quantity" />
             </div>
-            <div class="field" style="flex: 2; min-width: 200px; margin-bottom: 0">
-              <label>Notes</label>
-              <input v-model="vendorOrders.notes" />
-            </div>
+          </div>
+          <div class="field" style="margin: 12px 0 0">
+            <label>Notes</label>
+            <textarea v-model="vendorOrders.notes" rows="3" style="min-height: 64px" />
           </div>
         </div>
       </div>

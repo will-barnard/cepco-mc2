@@ -16,12 +16,14 @@
  * UI; old rows with those statuses are archived and never shown here.
  *
  * A ticket-linked order (Vendor Orders, TicketVendorOrders.vue) is just a
- * normal row here too -- its ticket tag shows alongside vendor/status.
+ * normal row here too -- its ticket tag shows alongside vendor/status. The
+ * row editor is PartsOrderEditForm.vue, shared with that ticket box.
  */
 import { ref, computed, nextTick, onMounted } from 'vue';
 import { RouterLink } from 'vue-router';
 import api from '../api';
-import { formatYmd, shopDate } from '../dates';
+import { formatYmd } from '../dates';
+import PartsOrderEditForm from './PartsOrderEditForm.vue';
 
 const props = defineProps({
   // Dashboard card: drops the filter and the top "new order" form (the card
@@ -45,7 +47,7 @@ const error = ref('');
 
 // --- vendor picker helpers ---------------------------------------------------
 // The picker's value is a vendor id, OTHER_VENDOR (reveals a free-text
-// field, migration 025), or '' for none. These convert to/from the API's
+// field, migration 025), or '' for none. This converts it to the API's
 // vendor_id / vendor_other pair.
 function vendorPayload(f) {
   const usingOther = f.vendor_id === OTHER_VENDOR;
@@ -53,10 +55,6 @@ function vendorPayload(f) {
     vendor_id: usingOther ? null : (f.vendor_id || null),
     vendor_other: usingOther ? (f.vendor_other || '').trim() || null : null,
   };
-}
-function pickerValue(o) {
-  if (o.vendor_id) return o.vendor_id;
-  return o.vendor_other ? OTHER_VENDOR : '';
 }
 
 // --- grouping --------------------------------------------------------------
@@ -152,57 +150,17 @@ async function submitQuickAdd(group) {
   if (ok) await openQuickAdd(group);
 }
 
-// --- inline edit ------------------------------------------------------------
+// --- inline edit (PartsOrderEditForm.vue) ----------------------------------
 const editingId = ref(null);
-const edit = ref({});
-const saving = ref(false);
 
 function startEdit(o) {
   quickAddFor.value = null;
   editingId.value = o.id;
-  edit.value = {
-    vendor_id: pickerValue(o),
-    vendor_other: o.vendor_other || '',
-    item: o.item,
-    quantity: o.quantity || '',
-    notes: o.notes || '',
-    status: o.status,
-    ordered_at: o.ordered_at || '',
-  };
 }
 
-function onEditStatusChange() {
-  // Picking "ordered" pre-fills today so the date field is never blank;
-  // it's still editable for "we ordered that on Friday."
-  if (edit.value.status === 'ordered' && !edit.value.ordered_at) {
-    edit.value.ordered_at = shopDate(new Date());
-  }
-}
-
-async function saveEdit(o) {
-  saving.value = true;
-  const ok = await run(async () => {
-    await api.patch(`/parts/${o.id}`, {
-      ...vendorPayload(edit.value),
-      item: edit.value.item,
-      quantity: edit.value.quantity,
-      notes: edit.value.notes,
-      status: edit.value.status,
-      ordered_at: edit.value.status === 'ordered' ? edit.value.ordered_at || null : null,
-    });
-    await load();
-  });
-  saving.value = false;
-  if (ok) editingId.value = null;
-}
-
-async function removeOrder(o) {
-  if (!confirm(`Remove "${o.item}" from the list?`)) return;
-  const ok = await run(async () => {
-    await api.del(`/parts/${o.id}`);
-    await load();
-  });
-  if (ok) editingId.value = null;
+async function onEdited() {
+  editingId.value = null;
+  await run(load);
 }
 
 async function markOrdered(o) {
@@ -257,9 +215,9 @@ defineExpose({ load });
           <label>Quantity</label>
           <input v-model="form.quantity" />
         </div>
-        <div class="f wide">
+        <div class="f full">
           <label>Notes</label>
-          <input v-model="form.notes" />
+          <textarea v-model="form.notes" rows="2" class="notes" />
         </div>
         <div class="f action"><button class="primary" type="submit">Add</button></div>
       </div>
@@ -295,9 +253,9 @@ defineExpose({ load });
             <label>Quantity</label>
             <input v-model="quick.quantity" />
           </div>
-          <div class="f wide">
+          <div class="f full">
             <label>Notes</label>
-            <input v-model="quick.notes" />
+            <textarea v-model="quick.notes" rows="2" class="notes" />
           </div>
           <div class="f action"><button class="primary" type="submit">Add</button></div>
         </form>
@@ -312,7 +270,7 @@ defineExpose({ load });
                 <tr v-if="editingId !== o.id">
                   <td>{{ o.item }}</td>
                   <td class="small">{{ o.quantity || '—' }}</td>
-                  <td class="small muted">{{ o.notes || '—' }}</td>
+                  <td class="small muted order-notes">{{ o.notes || '—' }}</td>
                   <td class="small">
                     <template v-if="o.tickets?.length">
                       <RouterLink
@@ -339,60 +297,10 @@ defineExpose({ load });
 
                 <tr v-else class="editing">
                   <td colspan="6">
-                    <form class="edit-form" @submit.prevent="saveEdit(o)" @keydown.esc="editingId = null">
-                      <div class="form-line">
-                        <div class="f">
-                          <label>Vendor</label>
-                          <select v-model="edit.vendor_id">
-                            <option value="">— none —</option>
-                            <option v-for="v in vendors" :key="v.id" :value="v.id">{{ v.name }}</option>
-                            <!-- An order can point at a vendor that's since been
-                                 hidden in Settings; keep it selectable so saving
-                                 an unrelated field doesn't silently drop it. -->
-                            <option
-                              v-if="o.vendor_id && !vendors.some((v) => v.id === o.vendor_id)"
-                              :value="o.vendor_id"
-                            >{{ o.vendor_name }} (hidden)</option>
-                            <option :value="OTHER_VENDOR">Other…</option>
-                          </select>
-                        </div>
-                        <div v-if="edit.vendor_id === OTHER_VENDOR" class="f">
-                          <label>Vendor name *</label>
-                          <input v-model="edit.vendor_other" required />
-                        </div>
-                        <div class="f wide">
-                          <label>Item *</label>
-                          <input v-model="edit.item" required />
-                        </div>
-                        <div class="f narrow">
-                          <label>Quantity</label>
-                          <input v-model="edit.quantity" />
-                        </div>
-                        <div class="f wide">
-                          <label>Notes</label>
-                          <input v-model="edit.notes" />
-                        </div>
-                        <div class="f narrow">
-                          <label>Status</label>
-                          <select v-model="edit.status" @change="onEditStatusChange">
-                            <option value="needed">needed</option>
-                            <option value="ordered">ordered</option>
-                          </select>
-                        </div>
-                        <div v-if="edit.status === 'ordered'" class="f">
-                          <label>Ordered on</label>
-                          <input v-model="edit.ordered_at" type="date" />
-                        </div>
-                      </div>
-                      <div class="row" style="margin-top: 10px">
-                        <button class="primary small" type="submit" :disabled="saving">
-                          {{ saving ? 'Saving…' : 'Save' }}
-                        </button>
-                        <button class="small" type="button" @click="editingId = null">Cancel</button>
-                        <div class="spacer" />
-                        <button class="small danger" type="button" @click="removeOrder(o)">Remove</button>
-                      </div>
-                    </form>
+                    <PartsOrderEditForm
+                      :key="o.id" :order="o" :vendors="vendors"
+                      @saved="onEdited" @removed="onEdited" @cancel="editingId = null"
+                    />
                   </td>
                 </tr>
               </template>
@@ -415,7 +323,11 @@ defineExpose({ load });
 .form-line > .f { flex: 1 1 170px; min-width: 0; }
 .form-line > .f.wide { flex: 2 1 240px; }
 .form-line > .f.narrow { flex: 1 1 110px; }
+.form-line > .f.full { flex: 1 1 100%; }
 .form-line > .f.action { flex: 0 0 auto; }
+textarea.notes { min-height: 52px; }
+/* Notes are a textarea now -- keep their line breaks when displayed. */
+.order-notes { white-space: pre-line; }
 
 .quick-add {
   margin-bottom: 12px;
@@ -426,14 +338,7 @@ defineExpose({ load });
 tr.editing > td { background: var(--surface-2); }
 
 /* On a narrow screen (or the dashboard card) the table is wider than its
-   box and scrolls sideways. Pin the edit form to the visible width of the
-   scroll box so it never opens half off-screen: the wrapper is a size
-   container, and the form is exactly its width (100cqw, minus the cell's
-   12px padding each side) and sticks to its left edge while the table
-   scrolls. */
+   box and scrolls sideways. The wrapper is a size container so the edit
+   form (PartsOrderEditForm.vue) can pin itself to its visible width. */
 .vendor-table { container-type: inline-size; }
-.edit-form {
-  position: sticky; left: 12px;
-  width: calc(100cqw - 24px);
-}
 </style>

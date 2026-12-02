@@ -28,10 +28,16 @@
  * vendors now, and their old rows are ordinary orders here. The CSV
  * import's unmappable vendor text (tickets.vendor_tracks, e.g. "Woodshop:
  * TBD") moved with it, shown read-only under "From the old sheet".
+ *
+ * Rows are editable in place with the same PartsOrderEditForm.vue the
+ * Parts / Supplies board uses (item hidden -- it's the ticket's name).
+ * Archived rows (old delivered/cancelled history) stay read-only: their
+ * statuses aren't ones the edit form or the API can set any more.
  */
 import { ref, computed, onMounted } from 'vue';
 import api from '../api';
 import { formatYmd } from '../dates';
+import PartsOrderEditForm from './PartsOrderEditForm.vue';
 
 const props = defineProps({ ticket: { type: Object, required: true } });
 
@@ -106,6 +112,19 @@ async function setStatus(order, status) {
   }
 }
 
+// --- inline edit ------------------------------------------------------------
+const editingId = ref(null);
+
+async function onEdited() {
+  editingId.value = null;
+  error.value = '';
+  try {
+    await load(true);
+  } catch (err) {
+    error.value = err.message;
+  }
+}
+
 defineExpose({ openForm });
 </script>
 
@@ -121,7 +140,7 @@ defineExpose({ openForm });
 
     <div v-if="error" class="alert" style="margin-bottom: 12px">{{ error }}</div>
 
-    <div v-if="showForm" class="field-row" style="align-items: end; margin-bottom: 16px">
+    <div v-if="showForm" class="field-row" style="align-items: end; margin-bottom: 12px">
       <div class="field" style="margin-bottom: 0">
         <label>Vendor</label>
         <select v-model="form.vendor_id">
@@ -138,26 +157,26 @@ defineExpose({ openForm });
         <label>Quantity</label>
         <input v-model="form.quantity" />
       </div>
-      <div class="field" style="flex: 2; min-width: 200px; margin-bottom: 0">
+    </div>
+    <div v-if="showForm" style="margin-bottom: 16px">
+      <div class="field">
         <label>Notes</label>
-        <input v-model="form.notes" />
+        <textarea v-model="form.notes" rows="3" class="notes" />
       </div>
-      <div class="field" style="flex: none; margin-bottom: 0">
-        <label>&nbsp;</label>
-        <button class="primary" :disabled="creating" @click="createOrder">
-          {{ creating ? 'Creating…' : 'Create' }}
-        </button>
-      </div>
+      <button class="primary" :disabled="creating" @click="createOrder">
+        {{ creating ? 'Creating…' : 'Create' }}
+      </button>
     </div>
 
     <div v-if="!orders.length && !legacy.length" class="empty">No orders yet.</div>
-    <div v-else-if="orders.length" class="table-wrap">
+    <div v-else-if="orders.length" class="table-wrap vendor-table">
       <table>
         <thead>
           <tr><th>Vendor</th><th>Qty</th><th>Notes</th><th>Status</th><th /></tr>
         </thead>
         <tbody>
-          <tr v-for="o in orders" :key="o.id">
+          <template v-for="o in orders" :key="o.id">
+          <tr v-if="editingId !== o.id">
             <td>{{ o.vendor_name || '—' }}</td>
             <td class="small">{{ o.quantity || '—' }}</td>
             <td class="small muted order-notes">{{ o.notes || '—' }}</td>
@@ -171,8 +190,21 @@ defineExpose({ openForm });
               <button v-if="o.status === 'needed'" class="small" @click="setStatus(o, 'ordered')">
                 Mark ordered
               </button>
+              <button
+                v-if="!o.archived" class="small" style="margin-left: 6px"
+                @click="editingId = o.id; showForm = false"
+              >Edit</button>
             </td>
           </tr>
+          <tr v-else class="editing">
+            <td colspan="5">
+              <PartsOrderEditForm
+                :key="o.id" :order="o" :vendors="vendors" :show-item="false"
+                @saved="onEdited" @removed="onEdited" @cancel="editingId = null"
+              />
+            </td>
+          </tr>
+          </template>
         </tbody>
       </table>
     </div>
@@ -187,6 +219,11 @@ defineExpose({ openForm });
 </template>
 
 <style scoped>
-/* Migrated Vendor work notes carry their old status on a second line. */
+/* Notes are multi-line (textarea), and migrated Vendor work notes carry
+   their old status on a second line. */
 .order-notes { white-space: pre-line; }
+textarea.notes { min-height: 64px; }
+tr.editing > td { background: var(--surface-2); }
+/* Lets PartsOrderEditForm.vue pin itself to the visible width (100cqw). */
+.vendor-table { container-type: inline-size; }
 </style>
