@@ -283,7 +283,7 @@ async function toggleQueueFlag(row) {
   }
 }
 
-// Status color picker (ticket_status and vendor_status rows): stores the
+// Color picker (ticket_status, vendor_status and ticket_flag rows): stores the
 // color's name in meta.color, which every pill / row highlight reads
 // (stores.js's colorFor, statusColors.js for the palette).
 async function setStatusColor(row, color) {
@@ -398,7 +398,7 @@ onMounted(refresh);
             >Queue section</th>
             <th v-if="category === 'priority_tier'">Highlight in tasks</th>
             <th v-if="category === 'priority_tier'" title="Show this priority as a tag beside the ticket title on the Queue">Queue flag</th>
-            <th v-if="category === 'ticket_status' || category === 'vendor_status'">Color</th>
+            <th v-if="category === 'ticket_status' || category === 'vendor_status' || category === 'ticket_flag'">Color</th>
             <th>Order</th><th class="actions-col" />
           </tr>
         </thead>
@@ -561,7 +561,7 @@ onMounted(refresh);
               </label>
             </td>
 
-            <td v-if="category === 'ticket_status' || category === 'vendor_status'">
+            <td v-if="category === 'ticket_status' || category === 'vendor_status' || category === 'ticket_flag'">
               <div class="color-swatches" role="radiogroup" :aria-label="`Color for ${row.label}`">
                 <button
                   v-for="c in STATUS_COLORS" :key="c.key" type="button"

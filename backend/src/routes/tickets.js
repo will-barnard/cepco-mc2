@@ -201,11 +201,16 @@ router.get('/', asyncHandler(async (req, res) => {
     }
   }
   if (req.query.inventory === 'true') clauses.push("i.ownership <> 'customer'");
-  // Queue page's "Fast Track" quick filter (migration 063). Only the TRUE
-  // side is a filter — there's no "show me the non-fast-track ones" view.
-  if (req.query.fast_track === 'true') clauses.push('t.fast_track = TRUE');
-  // Same shape for the Custom Shop quick filter (migration 070).
-  if (req.query.custom_shop === 'true') clauses.push('t.custom_shop = TRUE');
+  // Queue page's flag quick filters (migration 103): ?flags=lite,follow_up
+  // keeps tickets carrying *every* listed flag. Only the "has it" side is a
+  // filter — there's no "show me the ones without" view.
+  if (req.query.flags) {
+    const keys = String(req.query.flags).split(',').map((k) => k.trim()).filter(Boolean);
+    if (keys.length) {
+      params.push(keys);
+      clauses.push(`t.flags @> $${params.length}::text[]`);
+    }
+  }
   if (req.query.q) {
     params.push(`%${req.query.q}%`);
     // Published notes (migration 061) are searched alongside the old
@@ -618,7 +623,33 @@ async function nextFamilyQueuePosition(client, family) {
 // this in its own withTransaction; routes/purchases.js calls it inside a
 // larger one that also writes the instrument and purchase rows, so a
 // failure partway through never leaves an orphaned ticket.
+/**
+ * Ticket flags (migration 103): `b.flags` is the ticket's whole flag list,
+ * as ticket_flag settings keys. Returns the de-duplicated list, or
+ * undefined when the body doesn't mention flags (nothing to change).
+ * Retired flags are accepted: a ticket keeps a retired flag (it's only
+ * hidden), and the ticket page sends the whole list back when one
+ * checkbox changes, so those keys come along with it.
+ */
+async function readFlags(client, b) {
+  if (b.flags === undefined || b.flags === null) return undefined;
+  if (!Array.isArray(b.flags) || b.flags.some((k) => typeof k !== 'string')) {
+    throw badRequest('flags must be a list of flag keys');
+  }
+  const keys = [...new Set(b.flags.map((k) => k.trim()).filter(Boolean))];
+  if (!keys.length) return [];
+  const { rows } = await client.query(
+    "SELECT key FROM settings WHERE category = 'ticket_flag' AND key = ANY($1::text[])",
+    [keys],
+  );
+  const known = new Set(rows.map((r) => r.key));
+  const unknown = keys.filter((k) => !known.has(k));
+  if (unknown.length) throw badRequest(`Unknown ticket flag: ${unknown.join(', ')}`);
+  return keys;
+}
+
 async function insertTicketRow(client, b, resolved, createdById) {
+  const flags = (await readFlags(client, b)) ?? null;
   const {
     category, priority, status, techLevel, subcategory, defaultAssignedTechIds,
   } = resolved;
@@ -657,10 +688,9 @@ async function insertTicketRow(client, b, resolved, createdById) {
        notes, drop_off_date, due_date, multi_instrument, vendor_tracks,
        shopify_order_id, qc_required, created_by,
        category_queue_position, source_ticket_id, source_estimate_id,
-       family_queue_position, is_shipping, recurring_ticket_template_id, fast_track,
-       custom_shop
+       family_queue_position, is_shipping, recurring_ticket_template_id, flags
      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
-               COALESCE($21,'{}'::jsonb),$22,COALESCE($23,TRUE),$24,$25,$26,$27,$28,$29,$30,$31,$32)
+               COALESCE($21,'{}'::jsonb),$22,COALESCE($23,TRUE),$24,$25,$26,$27,$28,$29,$30,COALESCE($31,'{}'::text[]))
      RETURNING *`,
     [
       String(b.title).trim(),
@@ -702,12 +732,11 @@ async function insertTicketRow(client, b, resolved, createdById) {
       // flow) leaves this unset and it stays NULL, same posture as
       // source_ticket_id/source_estimate_id above.
       b.recurring_ticket_template_id || null,
-      // Migration 063. Strict === true like is_shipping/multi_instrument —
-      // callers that build their own object (Shopify webhook, purchases,
-      // recurring templates) never set it, so they stay FALSE.
-      b.fast_track === true,
-      // Migration 070 — same strict === true posture as fast_track above.
-      b.custom_shop === true,
+      // Migration 103 — already checked against the ticket_flag settings
+      // (readFlags, top of this function). Callers that build their own
+      // object (Shopify webhook, purchases, recurring templates) never set
+      // it, so they start with none.
+      flags,
     ],
   );
   const created = rows[0];
@@ -1087,6 +1116,9 @@ router.patch('/:id', asyncHandler(async (req, res) => {
   const existing = existingRows[0];
   if (!existing) throw notFound('Ticket not found');
 
+  // Migration 103: the full flag list when sent, else leave flags alone.
+  const patchFlags = (await readFlags({ query }, b)) ?? null;
+
   // Progress bar (migration 066): optional whole number 1-100. null or ''
   // clears it (the ticket stops showing a bar on the Queue page).
   const progressTouched = b.progress_percent !== undefined;
@@ -1282,7 +1314,7 @@ router.patch('/:id', asyncHandler(async (req, res) => {
          -- published through routes/ticketNotes.js (migration 061). Left
          -- accepted so an old client doesn't 400.
          notes            = COALESCE($22, notes),
-         drop_off_date    = CASE WHEN $40::boolean THEN $23::date ELSE drop_off_date END,
+         drop_off_date    = CASE WHEN $39::boolean THEN $23::date ELSE drop_off_date END,
          due_date         = COALESCE($24, due_date),
          multi_instrument = COALESCE($25, multi_instrument),
          vendor_tracks    = COALESCE($26, vendor_tracks),
@@ -1292,9 +1324,8 @@ router.patch('/:id', asyncHandler(async (req, res) => {
          family_queue_position   = CASE WHEN $31::boolean THEN $32 ELSE family_queue_position END,
          service_done_notes      = COALESCE($33, service_done_notes),
          service_needed_notes    = COALESCE($34, service_needed_notes),
-         fast_track              = COALESCE($36, fast_track),
          progress_percent        = CASE WHEN $37::boolean THEN $38::smallint ELSE progress_percent END,
-         custom_shop             = COALESCE($39, custom_shop)
+         flags                   = COALESCE($36::text[], flags)
        WHERE id = $1
        RETURNING *`,
       [
@@ -1328,12 +1359,10 @@ router.patch('/:id', asyncHandler(async (req, res) => {
         b.service_done_notes === undefined ? null : b.service_done_notes,
         b.service_needed_notes === undefined ? null : b.service_needed_notes,
         ticketNameOverride,
-        // Migration 063 — only a real boolean counts as a touch, so a
-        // stray string/number can't flip the flag.
-        typeof b.fast_track === 'boolean' ? b.fast_track : null,
+        // Migration 103 — the ticket's full flag list when sent (readFlags
+        // above), else untouched. (This slot was fast_track before.)
+        patchFlags,
         progressTouched, progressPercent,
-        // Migration 070 — same boolean-only rule as fast_track.
-        typeof b.custom_shop === 'boolean' ? b.custom_shop : null,
         dropOffTouched,
       ],
     );

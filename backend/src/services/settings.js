@@ -17,6 +17,9 @@ const CATEGORIES = [
   'ticket_status',
   'priority_tier',
   'tech_level',
+  // Migration 103: ticket flags (Lite, Custom Shop, Follow Up, ...) -- a
+  // ticket carries any number of them, in tickets.flags.
+  'ticket_flag',
   // Not a ticket enum — single-row shop-wide values (labor rate, etc.) that
   // shouldn't need a deploy to change.
   'shop_config',
@@ -47,6 +50,8 @@ const USAGE_SOURCE = {
   ticket_status: { table: 'tickets', column: 'status_key', noun: 'ticket' },
   priority_tier: { table: 'tickets', column: 'priority_key', noun: 'ticket' },
   tech_level: { table: 'tickets', column: 'tech_level_key', noun: 'ticket' },
+  // An array column -- see countUsage.
+  ticket_flag: { table: 'tickets', column: 'flags', noun: 'ticket', array: true },
   ceppy_category: { table: 'ceppy_nominations', column: 'category_key', noun: 'nomination' },
   vendor_track: { table: 'ticket_vendor_work', column: 'track_key', noun: 'vendor work record' },
   vendor_status: { table: 'ticket_vendor_work', column: 'status_key', noun: 'vendor work record' },
@@ -451,8 +456,9 @@ async function shopConfigString(key, fallback) {
 async function countUsage(category, key) {
   const source = USAGE_SOURCE[category];
   if (!source) return 0;
+  const match = source.array ? `$1 = ANY(${source.column})` : `${source.column} = $1`;
   const { rows } = await query(
-    `SELECT count(*)::int AS n FROM ${source.table} WHERE ${source.column} = $1`,
+    `SELECT count(*)::int AS n FROM ${source.table} WHERE ${match}`,
     [key],
   );
   return rows[0].n;

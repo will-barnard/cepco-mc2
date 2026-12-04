@@ -21,6 +21,7 @@ export const SETTINGS_NAV = [
       { route: 'settings-ticket-statuses', label: 'Statuses', keywords: 'ticket status color unlocks tasks queue section applies to' },
       { route: 'settings-priority-tiers', label: 'Priority tiers', keywords: 'priority rush lite highlight queue flag' },
       { route: 'settings-tech-levels', label: 'Tech levels', keywords: 'technician level skill' },
+      { route: 'settings-ticket-flags', label: 'Flags', keywords: 'flag tag lite custom shop follow up quick filter' },
       { route: 'ticket-naming', label: 'Naming', keywords: 'ticket naming title template' },
       { route: 'recurring-tickets', label: 'Recurring tickets', keywords: 'daily weekly chores rotation sweep schedule' },
       { route: 'qc-templates', label: 'QC templates', keywords: 'quality control checklist rounds' },

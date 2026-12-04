@@ -119,6 +119,14 @@ export const useSettings = defineStore('settings', {
       }),
     labelFor: (s) => (category, key) => (s.data[category] || []).find((r) => r.key === key)?.label || key,
     colorFor: (s) => (key) => (s.data.ticket_status || []).find((r) => r.key === key)?.meta?.color || 'slate',
+    // Ticket flags (migration 103) -- Lite, Custom Shop, Follow Up, plus
+    // whatever's added in Settings -> Tickets -> Flags. Only active ones are
+    // offered as checkboxes / filters or shown as tags; a ticket keeps a
+    // retired flag in tickets.flags, it just isn't shown.
+    activeFlags: (s) => (s.data.ticket_flag || []).filter((r) => !r.retired),
+    // A ticket's flags as active settings rows, in Settings order.
+    flagsOf: (s) => (keys) => (s.data.ticket_flag || [])
+      .filter((r) => !r.retired && (keys || []).includes(r.key)),
     // Whether a ticket sitting in this status should have its tasks show
     // up on anyone's dashboard (Settings -> Ticket statuses' "Unlocks
     // tasks" checkbox, meta.unlocks_tasks — migration 022, NOTES.md

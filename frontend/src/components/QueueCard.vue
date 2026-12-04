@@ -22,6 +22,7 @@
  * case manual ordering comes back -- null (the default) hides the grip.
  */
 import { computed } from 'vue';
+import TicketFlagTags from './TicketFlagTags.vue';
 import { RouterLink } from 'vue-router';
 import { titleWithoutCustomer } from '../ticketNaming';
 import { useSettings } from '../stores';
@@ -105,8 +106,7 @@ const boltW = computed(() => `${Math.max(settings.priorityBoltMax, 1) * 10}px`);
       <span
         v-if="settings.priorityFlagged(ticket.priority_key)" class="tag priority-flag-tag"
       >{{ priorityLabel }}</span>
-      <span v-if="ticket.fast_track" class="tag fast-track-tag" title="Lite">Lite</span>
-      <span v-if="ticket.custom_shop" class="tag custom-shop-tag" title="Custom Shop">Custom Shop</span>
+      <TicketFlagTags :flags="ticket.flags" />
       <span v-if="ticket.instrument_in_inventory" class="tag inventory-tag" title="Shop stock — restored for sale">Inventory</span>
       <span
         v-if="ticket.shipping_direction" class="tag direction-tag"

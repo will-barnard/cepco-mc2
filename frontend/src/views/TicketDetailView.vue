@@ -328,6 +328,14 @@ async function patch(payload) {
   }
 }
 
+// Ticket flags (migration 103): PATCH takes the whole list, so add/remove
+// one key and send the rest back unchanged -- retired flags included.
+async function toggleFlag(key, on) {
+  const current = ticket.value.flags || [];
+  const next = on ? [...new Set([...current, key])] : current.filter((k) => k !== key);
+  await patch({ flags: next });
+}
+
 // "Date of Order/Queue" (drop_off_date, a plain 'YYYY-MM-DD'). Blank clears
 // it. The Queue shows and sorts by it.
 async function saveDropOff(event) {
@@ -630,29 +638,32 @@ const showProgressUpdate = computed(() => (
               <!-- Lite (migration 063; "Fast Track" until Nov 2026 -- the
                    column is still tickets.fast_track) sits beside priority
                    rather than being a tier of it: a quick job can be Lite
-                   at any priority. The Queue page filters on it. -->
-              <div class="row" style="flex-wrap: nowrap">
+                   at any priority. The Queue page filters on it. Since
+                   migration 103 it's one of the flags in Settings, with
+                   Custom Shop, Follow Up and any others. The
+                   checkboxes wrap under the select when the column is narrow
+                   rather than squeezing it to nothing. -->
+              <div class="row" style="flex-wrap: wrap; row-gap: 6px">
                 <select
-                  :value="ticket.priority_key" style="flex: 1; min-width: 0"
+                  :value="ticket.priority_key" style="flex: 1 1 7.5em; min-width: 7.5em"
                   @change="patch({ priority_key: $event.target.value })"
                 >
                   <option v-for="p in settings.active('priority_tier')" :key="p.key" :value="p.key">
                     {{ p.label }}
                   </option>
                 </select>
-                <label class="checkbox nowrap" style="margin: 0">
+                <!-- One checkbox per active flag (Settings -> Tickets -> Flags).
+                     The whole list is sent back, retired keys included, so
+                     a hidden flag isn't stripped by ticking another. -->
+                <label
+                  v-for="f in settings.activeFlags" :key="f.key"
+                  class="checkbox nowrap" style="margin: 0"
+                >
                   <input
-                    type="checkbox" :checked="!!ticket.fast_track"
-                    @change="patch({ fast_track: $event.target.checked })"
+                    type="checkbox" :checked="(ticket.flags || []).includes(f.key)"
+                    @change="toggleFlag(f.key, $event.target.checked)"
                   />
-                  <span>Lite</span>
-                </label>
-                <label class="checkbox nowrap" style="margin: 0">
-                  <input
-                    type="checkbox" :checked="!!ticket.custom_shop"
-                    @change="patch({ custom_shop: $event.target.checked })"
-                  />
-                  <span>Custom Shop</span>
+                  <span>{{ f.label }}</span>
                 </label>
               </div>
             </div>

@@ -85,12 +85,10 @@ const form = ref({
   subcategory_key: '',
   subcategory_other_text: '',
   priority_key: '',
-  // Migration 063 -- checkbox beside Priority; the Queue's "Lite"
-  // quick filter. Carried onto sibling tickets like priority is.
-  fast_track: false,
-  // Migration 070 -- checkbox beside Lite; the Queue's "Custom Shop"
-  // quick filter. Carried onto sibling tickets the same way.
-  custom_shop: false,
+  // Ticket flags (migration 103): checkboxes beside Priority, one per
+  // active flag in Settings -> Tickets -> Flags (Lite, Custom Shop, ...).
+  // Carried onto sibling tickets like priority is.
+  flags: [],
   status_key: '',
   customer_id: '',
   instrument_id: '',
@@ -445,7 +443,16 @@ async function applyTicketDraft(v) {
   instruments.value = v.form.customer_id
     ? await api.get('/instruments', { customer_id: v.form.customer_id }).catch(() => [])
     : [];
-  form.value = v.form;
+  // A draft saved before flags were a settings list has the old booleans.
+  form.value = {
+    ...v.form,
+    flags: v.form.flags || [
+      ...(v.form.fast_track ? ['lite'] : []),
+      ...(v.form.custom_shop ? ['custom_shop'] : []),
+    ],
+  };
+  delete form.value.fast_track;
+  delete form.value.custom_shop;
   newInstrument.value = v.newInstrument;
   vendorOrdersOpen.value = v.vendorOrdersOpen;
   // A draft saved before vendor categories holds a bare vendor id; the
@@ -668,8 +675,7 @@ async function submit() {
             subcategory_key: payload.subcategory_key,
             subcategory_other_text: payload.subcategory_other_text,
             priority_key: payload.priority_key,
-            fast_track: payload.fast_track,
-            custom_shop: payload.custom_shop,
+            flags: payload.flags,
             status_key: payload.status_key,
             customer_id: payload.customer_id,
             instrument_id: instrumentId,
@@ -806,13 +812,12 @@ async function submit() {
                     {{ p.label }}
                   </option>
                 </select>
-                <label class="checkbox nowrap" style="margin: 0">
-                  <input v-model="form.fast_track" type="checkbox" />
-                  <span>Lite</span>
-                </label>
-                <label class="checkbox nowrap" style="margin: 0">
-                  <input v-model="form.custom_shop" type="checkbox" />
-                  <span>Custom Shop</span>
+                <label
+                  v-for="f in settings.activeFlags" :key="f.key"
+                  class="checkbox nowrap" style="margin: 0"
+                >
+                  <input v-model="form.flags" type="checkbox" :value="f.key" />
+                  <span>{{ f.label }}</span>
                 </label>
               </div>
             </div>

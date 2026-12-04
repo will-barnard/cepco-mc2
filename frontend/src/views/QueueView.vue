@@ -48,11 +48,10 @@
  * modes aren't grouped). On narrow screens the two columns stack with the
  * right one first.
  *
- * Lite (same migration; labelled "Fast Track" until Nov 2026, still
- * `fast_track` in the DB and URL): a per-ticket flag with its own
- * quick-filter button. It combines with the instrument/category buttons
- * (e.g. Lite Wurlitzers). Custom Shop (migration 070) is the same kind of
- * flag and behaves identically.
+ * Ticket flags (Lite, Custom Shop, Follow Up, ... -- a settings list since
+ * migration 103, Settings -> Tickets -> Flags): one quick-filter button per
+ * active flag. They combine with the instrument/category buttons (e.g.
+ * Lite Wurlitzers) and with each other.
  *
  * Priority (Nov 2026): every row leads with its priority as lightning bolts
  * (PriorityBolts.vue), and tiers flagged in Settings -> Priority tiers'
@@ -97,10 +96,15 @@ const filters = ref({
   instrument_family: canonicalFamily(route.query.instrument_family || ''),
   technician_id: route.query.technician_id || '',
   archived: route.query.archived === 'true',
-  // "Lite" quick-filter button (migration 063; formerly "Fast Track").
-  fast_track: route.query.fast_track === 'true',
-  // "Custom Shop" quick-filter button (migration 070).
-  custom_shop: route.query.custom_shop === 'true',
+  // Flag quick-filter buttons (migration 103): keys of the flags a ticket
+  // must carry, e.g. ?flags=lite,follow_up. Bookmarks from before flags
+  // were a settings list (?fast_track=true / ?custom_shop=true) still open
+  // the same filter.
+  flags: [
+    ...(route.query.flags || '').split(',').filter(Boolean),
+    ...(route.query.fast_track === 'true' ? ['lite'] : []),
+    ...(route.query.custom_shop === 'true' ? ['custom_shop'] : []),
+  ],
   // 'date' | 'status' | 'priority' -- the header toggle. A URL wins over
   // the device's remembered pick, so a shared link opens the way it was sent.
   sort: isSortMode(route.query.sort) ? route.query.sort : storedSort(),
@@ -152,8 +156,7 @@ async function load(silent = false) {
     const rows = await api.get('/tickets', {
       ...requested,
       archived: requested.archived ? 'true' : '',
-      fast_track: requested.fast_track ? 'true' : '',
-      custom_shop: requested.custom_shop ? 'true' : '',
+      flags: requested.flags.join(','),
       hide_status: requested.hide_status.join(','),
     });
     if (seq !== loadSeq) return;
@@ -189,11 +192,16 @@ watch(() => filters.value.sort, (mode) => {
   try { localStorage.setItem(SORT_STORAGE_KEY, mode); } catch { /* not remembered, that's all */ }
 });
 
+function toggleFlagFilter(key) {
+  const on = filters.value.flags.includes(key);
+  filters.value.flags = on ? filters.value.flags.filter((k) => k !== key) : [...filters.value.flags, key];
+}
+
 // Keeps the sort mode: it's a way of viewing, not a filter (see header).
 function reset() {
   filters.value = {
     q: '', status: '', category: '', priority: '',
-    instrument_family: '', technician_id: '', archived: false, fast_track: false, custom_shop: false,
+    instrument_family: '', technician_id: '', archived: false, flags: [],
     sort: filters.value.sort,
     hide_status: [],
   };
@@ -410,20 +418,17 @@ const showProgress = computed(() => tickets.value.some((t) => t.progress_percent
 
       <!-- Combines with whichever instrument/category is picked above,
            rather than replacing it like those buttons replace each other. -->
-      <div class="field" style="margin: 14px 0 0">
+      <div v-if="settings.activeFlags.length" class="field" style="margin: 14px 0 0">
         <label>Quick filter</label>
         <div class="row">
+          <!-- One per active flag (Settings -> Tickets -> Flags). Picking
+               several keeps tickets that carry all of them. -->
           <button
-            type="button" class="small" :class="{ primary: filters.fast_track }"
-            :aria-pressed="filters.fast_track" @click="filters.fast_track = !filters.fast_track"
+            v-for="f in settings.activeFlags" :key="f.key"
+            type="button" class="small" :class="{ primary: filters.flags.includes(f.key) }"
+            :aria-pressed="filters.flags.includes(f.key)" @click="toggleFlagFilter(f.key)"
           >
-            Lite
-          </button>
-          <button
-            type="button" class="small" :class="{ primary: filters.custom_shop }"
-            :aria-pressed="filters.custom_shop" @click="filters.custom_shop = !filters.custom_shop"
-          >
-            Custom Shop
+            {{ f.label }}
           </button>
         </div>
       </div>

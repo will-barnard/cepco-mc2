@@ -93,6 +93,17 @@ const routes = [
         props: { category: 'priority_tier', title: 'Priority tiers' },
       },
       {
+        // Migration 103: Lite, Custom Shop, Follow Up, and whatever's added.
+        path: 'ticket-flags', name: 'settings-ticket-flags',
+        component: () => import('./views/settings/SettingsValueList.vue'),
+        props: {
+          category: 'ticket_flag',
+          title: 'Ticket flags',
+          description: 'Checkboxes beside Priority on every ticket, each with a tag and a Queue quick filter. '
+            + "Retire a flag you're done with to hide it everywhere — tickets keep it, so restoring brings it back.",
+        },
+      },
+      {
         path: 'tech-levels', name: 'settings-tech-levels',
         component: () => import('./views/settings/SettingsValueList.vue'),
         props: { category: 'tech_level', title: 'Tech levels' },
