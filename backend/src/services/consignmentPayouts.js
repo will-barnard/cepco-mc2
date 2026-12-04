@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Consignment payout tickets (migration 090, NOTES.md §2.109).
+ * Consignment payout tickets (migration 090).
  *
  * Selling a consignment opens a ticket to pay its consignor, in the
  * 'consignment_payout' category. Who it goes to is that category's

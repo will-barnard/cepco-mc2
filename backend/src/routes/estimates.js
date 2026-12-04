@@ -67,8 +67,8 @@ router.patch('/:id', requireRole('senior'), asyncHandler(async (req, res) => {
 }));
 
 /**
- * Approve. PLAN §5 has approval also generating tickets and a quote email —
- * both land in Phase 2 (they need Resend). Phase 1 records the approval only.
+ * Approve. Records the approval only; customer quotes (routes/quotes.js)
+ * are what generate tickets.
  */
 router.post('/:id/approve', requireRole('senior'), asyncHandler(async (req, res) => {
   const { rows } = await query(

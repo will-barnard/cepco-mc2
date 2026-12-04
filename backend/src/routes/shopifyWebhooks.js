@@ -28,7 +28,7 @@ router.use((req, res, next) => {
 //
 // orders/paid is what releases a ticket that was waiting for payment.
 // orders/updated is accepted (it carries payment changes too) but isn't
-// needed — see NOTES §2.111 for which topics to subscribe.
+// needed.
 const ORDER_TOPICS = new Set(['orders/create', 'orders/paid', 'orders/updated', 'orders/cancelled']);
 
 router.post('/webhooks', asyncHandler(async (req, res) => {

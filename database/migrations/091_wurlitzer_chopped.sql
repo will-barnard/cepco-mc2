@@ -1,5 +1,5 @@
 -- ===========================================================================
--- Wurlitzer "chopped" (NOTES.md §2.110).
+-- Wurlitzer "chopped".
 --
 -- A console Wurlitzer (206, 214, ...) is often "chopped": taken off its
 -- console base and made into a portable / stage piano. That changes what

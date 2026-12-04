@@ -5,7 +5,7 @@
 -- (Settings -> Default instrument assignments). TicketNewView.vue reads
 -- this to pre-fill the technician picker as soon as an instrument/family is
 -- chosen — still just a starting point, not a hard rule: the picker stays
--- fully editable per NOTES.md, same as every other "default" in this app
+-- fully editable, same as every other "default" in this app
 -- (see the ticket_category.meta.default_assignee_id single-assignee
 -- default this sits alongside).
 --

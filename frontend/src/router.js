@@ -4,14 +4,14 @@ import { useAuth } from './stores';
 const routes = [
   { path: '/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
   { path: '/', name: 'dashboard', component: () => import('./views/DashboardView.vue') },
-  // Tickets + Queue merged into one page (NOTES.md §2.27) — the queue view
+  // Tickets + Queue merged into one page — the queue view
   // is the canonical list now, /tickets just redirects here (keeping the
   // query string, e.g. DashboardView.vue's status-filtered links).
   { path: '/tickets', redirect: (to) => ({ path: '/queue', query: to.query }) },
   // "+ New" consolidation: New ticket/New task/Parts & Supplies are one
   // tabbed page now (NewView.vue) -- /tickets/new keeps working as a
   // redirect (its default tab is New Ticket already, so no query needed)
-  // for any old bookmark/link rather than 404ing. See NOTES.md.
+  // for any old bookmark/link rather than 404ing.
   { path: '/tickets/new', redirect: '/new' },
   { path: '/new', name: 'new', component: () => import('./views/NewView.vue') },
   { path: '/queue', name: 'queue', component: () => import('./views/QueueView.vue') },
@@ -39,8 +39,8 @@ const routes = [
   { path: '/fleet', redirect: { path: '/inventory', query: { status: 'not_for_sale' } } },
   { path: '/inventory', name: 'inventory', component: () => import('./views/InventoryView.vue') },
   { path: '/inventory/new', name: 'inventory-purchase-new', component: () => import('./views/InventoryPurchaseNewView.vue') },
-  // Every instrument -- a customer's or the shop's -- has one page
-  // (NOTES.md §2.107). Inventory links from before keep working.
+  // Every instrument -- a customer's or the shop's -- has one page.
+  // Inventory links from before keep working.
   {
     path: '/instruments/:id(\\d+)', name: 'instrument',
     component: () => import('./views/InstrumentDetailView.vue'), props: true,
@@ -49,7 +49,7 @@ const routes = [
     path: '/inventory/:id(\\d+)', name: 'inventory-item',
     redirect: (to) => ({ name: 'instrument', params: { id: to.params.id } }),
   },
-  // Find an instrument (NOTES.md §2.112): every instrument by what its tag
+  // Find an instrument: every instrument by what its tag
   // says -- the model, the customer, or the customer's name for it.
   { path: '/find', name: 'find', component: () => import('./views/FindView.vue') },
   { path: '/fleet/calendar', name: 'fleet-calendar', component: () => import('./views/RentalCalendarView.vue') },
@@ -138,7 +138,7 @@ const routes = [
     component: () => import('./views/ProgressUpdatePublicView.vue'),
     props: true, meta: { public: true, alwaysPublic: true },
   },
-  // Legacy alias — pre-rename (NOTES.md, migration 046) emails already
+  // Legacy alias — pre-rename (migration 046) emails already
   // sent to customers link to /status-report/:token. Those links live in
   // real inboxes indefinitely, so this path keeps resolving to the same
   // (renamed) public view rather than 404ing on an old email.

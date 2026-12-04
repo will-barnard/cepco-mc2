@@ -1,4 +1,4 @@
--- Consignment payout tracking (NOTES.md §2.103). The Inventory Log only
+-- Consignment payout tracking. The Inventory Log only
 -- recorded *that* a piece was consigned and at what rate. The shop's
 -- Consignment Tracking sheet also tracked where each deal stands
 -- (Contracted / For Sale / Paid Out) and its terms in words ("Services +

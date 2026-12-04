@@ -11,7 +11,7 @@
  * with: npm run shopify:register-webhooks
  *
  * Prefer declaring these in the Dev Dashboard app version's webhook
- * subscriptions instead (NOTES §2.111): those are app-level and survive
+ * subscriptions instead: those are app-level and survive
  * delivery failures, while subscriptions made here are shop-level and
  * Shopify removes them after repeated failed deliveries. This script is
  * kept for a quick re-point after PUBLIC_BASE_URL changes.

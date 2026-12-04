@@ -1,6 +1,6 @@
 -- Daily To-Do's workflow: three related pieces, all scoped to the
 -- ticket_category 'daily_todo' ("Daily To-Do's" -- a catch-all category
--- staff pick by hand, alongside Shipping/Orders & Shipping; see NOTES.md).
+-- staff pick by hand, alongside Shipping/Orders & Shipping).
 --
 -- 1) Auto-create-a-task-from-the-ticket's-own-title. routes/tickets.js's
 --    insertTicketRow() already does this, but gated on a hardcoded

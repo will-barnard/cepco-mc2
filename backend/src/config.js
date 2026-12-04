@@ -16,7 +16,7 @@ const config = {
 
   // Chicago Electric Piano Company is, well, in Chicago — used wherever
   // "today" needs to mean the shop's calendar day rather than the
-  // container's (typically UTC) default. See NOTES.md §2.13.
+  // container's (typically UTC) default.
   shopTimezone: process.env.SHOP_TZ || 'America/Chicago',
 
   jwtSecret: process.env.JWT_SECRET || 'dev-only-insecure-secret',
@@ -45,8 +45,8 @@ const config = {
     password: process.env.SEED_ADMIN_PASSWORD || '',
   },
 
-  // Purchase-receipt email (PLAN's Resend integration, brought forward from
-  // Phase 2 just far enough for this one transactional email). Both unset
+  // Purchase-receipt email via Resend (the only transactional email that
+  // isn't a customer quote or progress update). Both unset
   // by default — see backend/src/mailer.js for what happens then.
   resend: {
     apiKey: process.env.RESEND_API_KEY || '',
@@ -60,7 +60,7 @@ const config = {
   // broken link.
   appBaseUrl: (process.env.APP_BASE_URL || '').replace(/\/$/, ''),
 
-  // Shopify order intake (PLAN §11, NOTES §2.111). The app is a Dev Dashboard
+  // Shopify order intake. The app is a Dev Dashboard
   // app, so its client secret is what signs webhooks declared in the app's
   // own config -- webhookSecret falls back to it, and SHOPIFY_WEBHOOK_SECRET
   // is only needed if the two ever differ. Order processing now *does* call

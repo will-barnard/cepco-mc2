@@ -74,8 +74,8 @@ router.post('/tidy-contacts', requireAdmin, asyncHandler(async (req, res) => {
   }
 }));
 
-// One-time catch-up for Xero edits the sync missed before its date fix
-// (NOTES.md 2.115): lists linked customers whose fields differ from Xero.
+// One-time catch-up for Xero edits the sync missed before its date fix:
+// lists linked customers whose fields differ from Xero.
 // body { apply: [{ customer_id, field }] } pulls those from Xero first.
 // See missedXeroChanges().
 router.post('/missed-changes', requireAdmin, asyncHandler(async (req, res) => {

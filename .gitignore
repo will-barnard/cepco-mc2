@@ -6,8 +6,3 @@ dist/
 .DS_Store
 uploads/
 coverage/
-Claude outputs/
-
-# Scratch output from Claude sessions -- not part of the app or its build
-/Claude outputs/
-_to_delete/

@@ -1,6 +1,6 @@
 <script setup>
 /**
- * Tasks (migration 022, NOTES.md §2.28) — the ticket's short-lived,
+ * Tasks (migration 022) — the ticket's short-lived,
  * per-tech work items, deliberately lighter than sub-tickets/QC: just a
  * title, an optional assignee, and a done/not-done checkbox. A task either
  * snapshots a Standard Procedures catalog row ("+ Add procedure" below,
@@ -46,7 +46,7 @@ const busy = ref(false);
 
 const selectedProcedureId = ref('');
 const customTitle = ref('');
-// N8: tech level moved here from the ticket (see NOTES.md) — a task
+// N8: tech level moved here from the ticket — a task
 // created "+ Add from Standard Procedures" pre-fills from that procedure's
 // own default_tech_level_key (still editable before it's added), a custom
 // task starts with none picked.
@@ -233,7 +233,7 @@ async function removeTask(task) {
             :value="t.logged_hours ?? ''" @change="setHours(t, $event.target.value)"
           />
           <!-- N8: tech level lives on the task now, not the ticket — see
-               NOTES.md and migration 031. -->
+               migration 031. -->
           <select
             class="small" style="max-width: 140px"
             :value="t.tech_level_key || ''" @change="setTechLevel(t, $event.target.value)"

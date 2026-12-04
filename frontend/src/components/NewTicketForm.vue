@@ -3,7 +3,7 @@
  * New-ticket form -- the "New Ticket" tab of the consolidated "+ New" page
  * (NewView.vue), which replaced the old standalone /tickets/new route
  * (still reachable: router.js redirects it here) as part of folding
- * ticket/task/parts-order creation into one page (NOTES.md). Lives as its
+ * ticket/task/parts-order creation into one page. Lives as its
  * own component rather than inline in NewView.vue purely because of size
  * -- nothing here assumes a particular parent, so it takes no props.
  */
@@ -52,7 +52,7 @@ const createdTicketId = ref(null);
 // named after this ticket, created right after it via the same
 // parts_orders/parts_order_tickets link TicketVendorOrders.vue's ticket-page
 // box reads (GET /parts?ticket_id=). Vendor is deliberately the only
-// "category" here (see NOTES.md) -- parts_orders already had vendor_id/
+// "category" here -- parts_orders already had vendor_id/
 // vendor_other, so nothing new was needed for it. '__other__' is the same
 // vendor-picker sentinel PartsOrdersPanel.vue uses, resolved into
 // vendor_other (free text) at submit time.
@@ -79,8 +79,8 @@ const form = ref({
   title: '',
   category_key: '',
   // N2c/N2a: a category can nest one level (SideQuests' Hunt/R&D/Outreach/
-  // Other, Repairs & Restoration's Custom Shop/Inventory Restorations —
-  // see NOTES.md §2.30). subcategory_other_text only applies to a child
+  // Other, Repairs & Restoration's Custom Shop/Inventory Restorations).
+  // subcategory_other_text only applies to a child
   // flagged meta.allow_free_text (SideQuests' "Other").
   subcategory_key: '',
   subcategory_other_text: '',
@@ -107,7 +107,7 @@ const form = ref({
   // checkbox to opt out. Only a shipping ticket turns it off, below.
   qc_required: true,
   // Every Orders & Shipping ticket is a shipping/logistics job now — no
-  // checkbox to ask (see NOTES.md) — so this is only ever meaningful once
+  // checkbox to ask — so this is only ever meaningful once
   // isShippingCategory (below) is true. Lets a ticket for an *inbound*
   // shipment (nothing serviced here yet, so no existing ticket to "Ship
   // this instrument" from) carry a destination the same as one spun off
@@ -136,7 +136,7 @@ const isShippingCategory = computed(() => form.value.category_key === 'orders_sh
 // sub-category — a Custom Shop pick under Repairs & Restoration has no
 // business surviving a switch to Housekeeping (mirrors the backend's own
 // "re-home or clear" rule for an existing ticket's category change, see
-// resolveSubcategory()/PATCH in routes/tickets.js and NOTES.md §2.30).
+// resolveSubcategory()/PATCH in routes/tickets.js).
 function pickCategory(key) {
   form.value.category_key = key;
   form.value.subcategory_key = '';
@@ -961,8 +961,8 @@ async function submit() {
         </label>
       </div>
 
-      <!-- Every Orders & Shipping ticket is a shipping/logistics job now
-           (see NOTES.md) — no checkbox to ask, just the destination for
+      <!-- Every Orders & Shipping ticket is a shipping/logistics job now —
+           no checkbox to ask, just the destination for
            it. Covers the case "Ship this instrument" can't: an *inbound*
            shipment, where there's no existing ticket yet to launch that
            from. -->

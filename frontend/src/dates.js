@@ -3,7 +3,7 @@
 //
 // Never `new Date('2026-10-14')` for display: that parses as UTC midnight,
 // which a viewer in Central time sees as the 13th. Build the Date from its
-// parts instead (same rule as TicketPurchase.vue / NOTES.md §2.13).
+// parts instead (same rule as TicketPurchase.vue).
 
 const SHOP_TZ = 'America/Chicago';
 

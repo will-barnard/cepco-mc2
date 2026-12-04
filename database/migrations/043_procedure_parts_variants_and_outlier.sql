@@ -1,8 +1,7 @@
 -- Standard procedures: parts costs that vary by key-count model variant,
 -- and an "outlier hours" reference for the estimate builder's variance
 -- buffer. Both driven by the Rhodes/Wurlitzer pricing sheet migration 044
--- seeds from — see NOTES.md for the full writeup and the two design
--- decisions this encodes.
+-- seeds from.
 --
 -- 1. PARTS BY VARIANT. Several Rhodes parts (grommets, hammer tips, tolex,
 --    the white key/sharp) price differently depending on the instrument's

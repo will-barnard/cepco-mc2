@@ -48,7 +48,7 @@ services:
       GCS_BUCKET_NAME: ${GCS_BUCKET_NAME:-}
       GCS_SERVICE_ACCOUNT_KEY: ${GCS_SERVICE_ACCOUNT_KEY:-}
       GCS_PROJECT_ID: ${GCS_PROJECT_ID:-}
-      # Shopify order intake (NOTES §2.111). SHOPIFY_SHOP_DOMAIN was never
+      # Shopify order intake. SHOPIFY_SHOP_DOMAIN was never
       # passed through before, so nothing could call the Admin API from the
       # container; order processing now needs it for product tags.
       SHOPIFY_SHOP_DOMAIN: ${SHOPIFY_SHOP_DOMAIN:-}

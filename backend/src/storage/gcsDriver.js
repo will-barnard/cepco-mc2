@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Google Cloud Storage driver (PLAN §11).
+ * Google Cloud Storage driver.
  *
  * Auth resolution order:
  *   1. GCS_SERVICE_ACCOUNT_KEY — full service-account JSON, single line.

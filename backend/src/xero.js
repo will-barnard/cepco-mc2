@@ -5,7 +5,7 @@ const config = require('./config');
 /**
  * Thin Xero Accounting API client — Custom Connection auth (single
  * organisation, OAuth2 client_credentials grant, no per-user consent
- * screen: see NOTES.md's Xero sync entry). Same no-SDK, native-`fetch`
+ * screen). Same no-SDK, native-`fetch`
  * approach as backend/src/mailer.js and shopify.js's adminApiRequest.
  *
  * Two things get cached at module scope rather than re-fetched per call:

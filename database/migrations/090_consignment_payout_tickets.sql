@@ -1,5 +1,5 @@
 -- ===========================================================================
--- Consignment payout tickets (NOTES.md §2.109).
+-- Consignment payout tickets.
 --
 -- Selling a consignment used to just flip its sale period to "Payout due"
 -- and leave it on the Consignments tab for someone to notice. Now the sale

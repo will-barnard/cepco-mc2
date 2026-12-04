@@ -9,7 +9,7 @@ const config = require('../config');
 const router = express.Router();
 router.use(requireAuth);
 
-// Two states only (migration 074, NOTES.md §2.102). 'delivered' and
+// Two states only (migration 074). 'delivered' and
 // 'cancelled' still exist on old rows — the DB constraint allows them so
 // history isn't rewritten — but nothing can set them any more.
 const STATUSES = ['needed', 'ordered'];

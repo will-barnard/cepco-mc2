@@ -6,7 +6,7 @@
  * /:id/refresh, never touches summary) and "Send/Re-send to customer"
  * (POST /:id/send), rather than a status-machine of confirm/decline. The
  * summary and the pulled notes stay editable here at any time, sent or
- * not — see NOTES.md.
+ * not.
  */
 import { ref, onMounted } from 'vue';
 import { RouterLink } from 'vue-router';

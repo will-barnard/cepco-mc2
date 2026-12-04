@@ -1,7 +1,7 @@
 <script setup>
 /**
  * Instrument models (Settings -> Instrument models, N7 on the boss list —
- * scaffold only, see migration 036 and NOTES.md §2.39). Admin CRUD over
+ * scaffold only, see migration 036). Admin CRUD over
  * instrument_models, one family tab at a time, so the boss's real list can
  * be entered a family at a time once it arrives as a CSV. Same "inline
  * rows, autosave on change" shape as RecurringTicketsView.vue and

@@ -1,7 +1,7 @@
 -- ===========================================================================
 -- Shop labor rate: $175 -> $185, and promoted to an admin-editable setting.
 --
--- NOTES.md §2.8 flagged that burying the rate in a column default means a code
+-- Burying the rate in a column default means a code
 -- change every time it moves. It has now moved, so it becomes configuration.
 --
 -- Deliberately NOT backfilled: estimates already written keep the rate they

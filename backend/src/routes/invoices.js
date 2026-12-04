@@ -2,7 +2,7 @@
 
 /**
  * Invoices. Phase 1 records invoice state manually; Phase 2 replaces the write
- * path with a Xero sync (PLAN §11) — xero_invoice_id is already here so those
+ * path with a Xero sync — xero_invoice_id is already here so those
  * rows can be matched up rather than re-created.
  *
  * QC gates invoicing (§6): a ticket with qc_required cannot be invoiced until

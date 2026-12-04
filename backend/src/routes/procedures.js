@@ -2,8 +2,8 @@
 
 /**
  * Standard shop procedures (Settings -> Standard procedures). The catalog
- * routes/quotes.js's estimate builder picks from — see migration 010 and
- * NOTES.md for why labor bills either an hours range or nothing, and why
+ * routes/quotes.js's estimate builder picks from — see migration 010 for
+ * why labor bills either an hours range or nothing, and why
  * `family` is nullable (same convention as qc_templates).
  *
  * Parts pricing (migration 043) is independent of labor: a procedure can

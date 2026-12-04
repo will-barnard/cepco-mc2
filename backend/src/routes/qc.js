@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * QC (PLAN §6, migration 021; per-round signoffs reworked for Q6).
+ * QC (migration 021; per-round signoffs reworked for Q6).
  *
  * Rigor tiers are retired: every ticket now follows the same standardized,
  * per-instrument-family round progression, and clearing QC always means

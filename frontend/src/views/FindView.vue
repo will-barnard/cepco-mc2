@@ -1,6 +1,6 @@
 <script setup>
 /**
- * Find an instrument (NOTES.md §2.112) -- one search box over every
+ * Find an instrument -- one search box over every
  * instrument in mc2: shop stock, consignments, customers' pieces and sold
  * ones. Made for the inventory audit, where the tag on a piece says the
  * instrument ("Mk I 73"), the customer ("Henderson") or the customer's name

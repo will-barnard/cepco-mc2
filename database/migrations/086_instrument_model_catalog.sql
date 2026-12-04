@@ -1,5 +1,5 @@
 -- ===========================================================================
--- Instruments point at the model they are (NOTES.md §2.106).
+-- Instruments point at the model they are.
 --
 -- instrument_models (migrations 036/050) is the catalog of what kinds of
 -- instrument exist: Rhodes -> Mark I -> Stage 73, Wurlitzer -> 200A Era ->

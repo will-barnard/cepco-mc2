@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Storage adapter (PLAN §10).
+ * Storage adapter.
  *
  * Two drivers behind one interface, chosen by STORAGE_DRIVER:
  *   local — writes to a container volume. Dev and pre-GCS production.

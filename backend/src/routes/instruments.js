@@ -20,9 +20,9 @@ const instrumentSearch = () => require('../services/instrumentSearch');
 const router = express.Router();
 router.use(requireAuth);
 
-// Instrument taxonomy (PLAN §5), extended per SHOWROOM QC. 'amp' and
+// Instrument taxonomy, extended per SHOWROOM QC. 'amp' and
 // 'rarity' were consolidated into a single 'other' family (see migration
-// 037 and NOTES.md) — the shop didn't have enough of either to justify
+// 037) — the shop didn't have enough of either to justify
 // separate buckets, and "amp" vs. "rarity" was a fairly arbitrary split to
 // begin with (see importCsv.js's old classifier, which just fell through
 // to whichever wasn't clearly an amp). Existing rows carrying the old keys
@@ -213,7 +213,7 @@ router.get('/', asyncHandler(async (req, res) => {
   res.json(rows);
 }));
 
-// Instrument finder (NOTES.md §2.112): every instrument -- shop stock,
+// Instrument finder: every instrument -- shop stock,
 // consignments, customers' pieces, sold ones -- by what a tag might say:
 // the instrument, its owner (now or before), or its nickname. Registered
 // before '/:id'. Ranking and "Matched on" live in the service.

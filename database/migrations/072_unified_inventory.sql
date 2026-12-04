@@ -1,5 +1,5 @@
 -- ===========================================================================
--- Unified inventory: fleet + inventory become one thing (NOTES.md §inventory).
+-- Unified inventory: fleet + inventory become one thing.
 --
 -- Before this, "fleet" was instruments.is_fleet and "inventory" wasn't a
 -- record at all — it was tickets in the inventory_restoration category —

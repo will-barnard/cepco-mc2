@@ -476,7 +476,7 @@ const assignedTechIds = computed(() => (ticket.value?.technicians || []).map((t)
 
 // Shipping tickets are pack-and-send jobs, not billable repair work — no QC
 // round, no labor estimate, no hours logging, no invoice. Just the shared
-// Details card plus the Shipment card (TicketShipment.vue). See NOTES.md.
+// Details card plus the Shipment card (TicketShipment.vue).
 // Driven by the ticket's own is_shipping flag (migration 028), not its
 // category — N2b retired the old dedicated 'shipping' category, so this
 // can no longer be a category_key check (see that migration's header for
@@ -539,7 +539,7 @@ const showProgressUpdate = computed(() => (
         <span v-if="ticket.archived" class="pill slate">Archived</span>
 
         <!-- Quick actions, consolidated here from their own cards below
-             (NOTES.md-style rationale: those cards were cumbersome to have
+             (those cards were cumbersome to have
              all showing at once) — each card now only appears once it
              actually has something in it, or its own form is open; these
              buttons are what puts something in it. -->

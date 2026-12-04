@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Settings -> Shopify orders (NOTES §2.111): intake switches, tag rules, and
+ * Settings -> Shopify orders: intake switches, tag rules, and
  * the order log with per-order "Re-run". Admin-only. Mounted at
  * /api/shopify-orders — deliberately not under /api/shopify, whose router
  * HMAC-checks every request as a Shopify webhook.

@@ -1,5 +1,5 @@
 -- Consolidate the 'amp' and 'rarity' instrument families into a single
--- 'other' family (see routes/instruments.js's FAMILIES and NOTES.md). The
+-- 'other' family (see routes/instruments.js's FAMILIES). The
 -- shop didn't have enough of either to justify two separate buckets, and
 -- the amp/rarity split was always a bit arbitrary (see importCsv.js's old
 -- classifier, which mostly just fell through to "rarity" for anything
@@ -31,4 +31,4 @@ UPDATE instrument_models                  SET family = 'other' WHERE family IN (
 -- "resolve this round's template" query takes whichever one sorts first
 -- and never surfaces the other, so Settings -> QC templates /
 -- Settings -> Standard procedures are worth a look after this deploys to
--- reconcile or retire any leftover duplicate. See NOTES.md.
+-- reconcile or retire any leftover duplicate.

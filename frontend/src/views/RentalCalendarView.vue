@@ -9,7 +9,7 @@ import { useDraft } from '../drafts';
 // 'YYYY-MM-DD' string or a Date built from explicit y/m/d components — never
 // round-tripped through `new Date(isoString)`, which parses as UTC and can
 // land a date-only value on the wrong calendar day depending on the
-// viewer's timezone (see backend/src/db.js and NOTES.md §2.13).
+// viewer's timezone (see backend/src/db.js).
 const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parseYMD = (s) => {

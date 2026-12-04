@@ -1,8 +1,7 @@
 'use strict';
 
 /**
- * One-time migration of the Google Sheets operation into Mission Control
- * (PLAN §13).
+ * One-time migration of the Google Sheets operation into Mission Control.
  *
  * Usage:
  *   node src/scripts/importCsv.js [--reset] [--dry-run] [--dir <path>]
@@ -322,7 +321,7 @@ async function importJobQueue(file) {
       section = { category: 'servicing', priority: 'standard_setup' };
       continue;
     }
-    // Formatting artifacts called out in PLAN §13.
+    // Formatting artifacts in the old sheets.
     if (/per hour labor rate/i.test(clean(assign))) continue;
     if (clean(status) === 'Select Satus') continue;
     if (clean(assign).toLowerCase() === 'choma') continue;

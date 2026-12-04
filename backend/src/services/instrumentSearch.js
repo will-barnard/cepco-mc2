@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Instrument finder (NOTES.md §2.112) -- GET /api/instruments/search.
+ * Instrument finder -- GET /api/instruments/search.
  *
  * Built for the inventory audit: someone is standing at a piece reading a
  * hand-written tag, and the tag says one of three things -- what the

@@ -170,7 +170,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('scroll', onScroll, { capture: true });
 });
 
-// Kiosk mode (§NOTES 2.12): any real interaction resets the 5-minute idle
+// Kiosk mode: any real interaction resets the 5-minute idle
 // clock. The store itself no-ops when kiosk mode is off or already locked,
 // so these listeners are cheap to leave attached all the time.
 const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'];
@@ -250,7 +250,7 @@ async function signOut() {
             More <span class="nav-more-caret">{{ moreMenuOpen ? '▴' : '▾' }}</span>
           </button>
           <div v-if="moreMenuOpen" class="nav-more-menu" :style="moreMenuStyle">
-            <!-- Every instrument, customers' included (NOTES.md §2.112). -->
+            <!-- Every instrument, customers' included. -->
             <RouterLink to="/find">Find an instrument</RouterLink>
             <RouterLink to="/fleet/calendar">Rental calendar</RouterLink>
             <RouterLink to="/new?tab=parts">Parts / Supplies</RouterLink>

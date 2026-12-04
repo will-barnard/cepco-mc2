@@ -99,7 +99,7 @@ export const useSettings = defineStore('settings', {
     // Ticket statuses, narrowed to whichever ones a given ticket_category is
     // allowed to use (meta.excluded_categories — empty/absent means every
     // category, e.g. Not Started/In Progress/Done; Shipping's the first
-    // category that's actually restricted — see NOTES.md). A denylist
+    // category that's actually restricted). A denylist
     // rather than an allowlist so a category added later in Settings
     // automatically keeps every status that hasn't specifically excluded
     // it (N4a — see backend/src/services/settings.js's
@@ -129,11 +129,11 @@ export const useSettings = defineStore('settings', {
       .filter((r) => !r.retired && (keys || []).includes(r.key)),
     // Whether a ticket sitting in this status should have its tasks show
     // up on anyone's dashboard (Settings -> Ticket statuses' "Unlocks
-    // tasks" checkbox, meta.unlocks_tasks — migration 022, NOTES.md
-    // §2.28). Admin-configurable per status rather than a hardcoded key,
+    // tasks" checkbox, meta.unlocks_tasks — migration 022). Admin-configurable
+    // per status rather than a hardcoded key,
     // same reasoning as every other status-driven behavior here.
     unlocksTasks: (s) => (key) => !!(s.data.ticket_status || []).find((r) => r.key === key)?.meta?.unlocks_tasks,
-    // Dashboard's "Priority & To-Do's" card (NOTES.md) excludes tickets
+    // Dashboard's "Priority & To-Do's" card excludes tickets
     // that already reached a terminal status (meta.terminal, e.g. 'done') --
     // a finished job carrying an urgent priority or the daily_todo category
     // is done, not outstanding, so it shouldn't linger there just because
@@ -330,7 +330,7 @@ let lastActivityAt = 0;
 
 /**
  * Kiosk ("shared computer") mode — a per-*browser* preference, not a
- * shop-wide setting (see NOTES.md §2.12). Deliberately localStorage-only:
+ * shop-wide setting. Deliberately localStorage-only:
  * it describes this device, not this account, so it survives sign-out/
  * sign-in and doesn't follow a staff member to their own laptop.
  */

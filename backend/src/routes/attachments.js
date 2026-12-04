@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Ticket photo attachments (PLAN §10).
+ * Ticket photo attachments.
  *
  * Two upload paths, so the same UI works against either storage driver:
  *

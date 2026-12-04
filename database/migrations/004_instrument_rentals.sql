@@ -1,5 +1,5 @@
 -- ===========================================================================
--- Rental calendar for the showroom/rental fleet (PLAN §4 category 4).
+-- Rental calendar for the showroom/rental fleet.
 --
 -- One row per "instrument is gone" span, not a pair of columns on
 -- `instruments` — a given fleet instrument goes out on rental repeatedly

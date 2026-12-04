@@ -15,7 +15,7 @@ const { pool, query, waitForDatabase } = require('../db');
 const config = require('../config');
 
 // ---------------------------------------------------------------------------
-// Configurable enums (PLAN §4, §8)
+// Configurable enums
 // ---------------------------------------------------------------------------
 const SETTINGS = [
   // Ticket categories. 'daily_todo' and 'orders_shipping' are the original
@@ -82,7 +82,7 @@ const SETTINGS = [
       excluded_categories: ['consignment_payout'],
     }],
   ['ticket_status', 'not_started', 'Not Started', 20, { color: 'slate', queue_group: 'waiting' }],
-  // unlocks_tasks (migration 022, NOTES.md §2.28): the tech dashboard's
+  // unlocks_tasks (migration 022): the tech dashboard's
   // "My tasks" section only ever surfaces tasks belonging to a ticket
   // whose current status carries this flag — admin-editable per status
   // from here on (Settings -> Ticket statuses), not hardcoded to this key.
@@ -132,8 +132,8 @@ const SETTINGS = [
   ['shop_config', 'labor_rate', 'Shop labor rate ($/hr)', 10,
     { value: 185, unit: 'usd_per_hour' }],
 
-  // Which ticket category a new Shopify order lands in (§ NOTES.md "Shopify
-  // order intake"). Admin-editable from Settings -> Shop configuration;
+  // Which ticket category a new Shopify order lands in. Admin-editable
+  // from Settings -> Shopify orders;
   // routes/shopifyWebhooks.js falls back to 'orders_shipping' if this ever
   // points at a retired/missing category.
   ['shop_config', 'shopify_default_category', 'Default category for Shopify orders', 20,
@@ -150,7 +150,7 @@ const SETTINGS = [
   // convention (0 = Sunday .. 6 = Saturday) since that's what a plain
   // <select> in the frontend naturally produces; time is 24-hour "HH:MM" in
   // the shop's own timezone (config.shopTimezone), same convention as every
-  // other shop-local time comparison in this app (see NOTES.md §2.13).
+  // other shop-local time comparison in this app.
   // Disabled by default — nobody gets an unexpected email until an admin
   // opts in, and a manual "send now" always works regardless of this flag.
   // last_sent_at (unset here) is written by services/ceppys.js after each
@@ -219,7 +219,7 @@ const QC_TEMPLATES = [
     ],
   },
   {
-    // Generalised from the Wurlitzer sheet (PLAN §7) — applies to any family
+    // Generalised from the Wurlitzer sheet — applies to any family
     // until a family-specific template is added, since family IS NULL matches all.
     // Not part of the round progression (kind='shipping', not 'qc') — see
     // routes/shipments.js, which reads this by kind alone.

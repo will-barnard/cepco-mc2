@@ -1,6 +1,6 @@
 <script setup>
 /**
- * N7 (boss-list scope, scaffold — see migration 036 and NOTES.md). A
+ * N7 (boss-list scope, scaffold — see migration 036). A
  * cascading picker over instrument_models' ragged tree, meant to help fill
  * the plain-text `model` field rather than replace it: v-model is just a
  * string, same as the `<input v-model="instrument.model">` it's dropped in
@@ -14,7 +14,7 @@
  * others are one flat list) and that partial selection is already a valid,
  * usable value. A manual free-text fallback is always offered — not only
  * where `allow_manual` is set — since the tree is placeholder seed data
- * right now (the boss's real list arrives later as a CSV; see NOTES.md)
+ * right now (the boss's real list arrives later as a CSV)
  * and forcing a pick from it today would just get in the way.
  *
  * Migration 086: the instrument now remembers *which* catalog node it is,

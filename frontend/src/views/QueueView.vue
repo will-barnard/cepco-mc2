@@ -1,7 +1,7 @@
 <script setup>
 /**
  * Queue — the merged tickets list + drag-and-drop reordering page (formerly
- * split across TicketsView.vue and this file; see NOTES.md §2.27). This is
+ * split across TicketsView.vue and this file). This is
  * now the one place to browse, filter, and reorder tickets: /tickets
  * redirects here (router.js) and the old separate "Tickets" nav link is
  * gone (App.vue).
@@ -435,7 +435,7 @@ const showProgress = computed(() => tickets.value.some((t) => t.progress_percent
     </div>
 
     <!-- Filter bar — unchanged from the old Tickets page (TicketsView.vue,
-         pre-merge; NOTES.md §2.27), just living below the picker buttons
+         pre-merge), just living below the picker buttons
          now. Its Category/Instrument fields are the exact same
          filters.category/filters.instrument_family the buttons above set,
          so the two ways of picking a queue can never disagree. -->

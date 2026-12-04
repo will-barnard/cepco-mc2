@@ -84,7 +84,7 @@ const sections = computed(() => {
   return out;
 });
 
-/** Estimate-vs-actual: the number the shop actually cares about (PLAN §3). */
+/** Estimate-vs-actual: the number the shop actually cares about. */
 function hoursLabel(t) {
   const actual = Number(t.actual_hours || 0);
   const est = Number(t.estimated_hours || 0);

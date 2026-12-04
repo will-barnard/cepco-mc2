@@ -1,5 +1,5 @@
 -- Parts/Supplies simplified to two states: needed -> ordered, plus the day
--- it was ordered (NOTES.md §2.102). Marking things delivered or cancelled
+-- it was ordered. Marking things delivered or cancelled
 -- turned out not to matter to the shop; what does matter is "has someone
 -- ordered this yet, and when."
 

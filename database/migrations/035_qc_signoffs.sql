@@ -36,7 +36,7 @@ ALTER TABLE qc_templates ADD COLUMN required_signoffs INTEGER NOT NULL DEFAULT 1
 
 -- The boss's stated rule structurally: every family's closing round
 -- (round_number 2, "Final Assembly QC" whatever it ends up named — see
--- backend/src/scripts/seed.js and NOTES.md, the rename/content rewrite
+-- backend/src/scripts/seed.js, the rename/content rewrite
 -- itself is a shop job, not this migration's) needs two signatures.
 -- Round 1 ("Setup QC") stays at the default of 1.
 UPDATE qc_templates SET required_signoffs = 2 WHERE round_number = 2;

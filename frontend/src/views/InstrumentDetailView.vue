@@ -1,7 +1,7 @@
 <script setup>
 /**
  * One instrument -- the same page for every instrument, whoever owns it
- * (NOTES.md §2.107; it was the inventory piece page).
+ * (it was the inventory piece page).
  *
  * Always: details (model, Mark, serial...), photos (sets, plus the photos
  * on its tickets), tickets, ownership history, change log.

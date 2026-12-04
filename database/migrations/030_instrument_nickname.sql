@@ -3,7 +3,7 @@
 -- as "[Client Name] ["Nickname"] [Instrument Model]" — this column is the
 -- one new piece that format needs. Most instruments will never get one
 -- (it's only set via the "Add a new instrument instead" form on the New
--- Ticket page for now — see NOTES.md), and a title composed without it
+-- Ticket page for now), and a title composed without it
 -- just falls back to "[Client Name] [Instrument Model]", which is still a
 -- perfectly usable title, so this is additive rather than something every
 -- existing instrument needs backfilled.

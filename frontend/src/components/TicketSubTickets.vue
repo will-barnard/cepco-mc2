@@ -5,7 +5,7 @@
  * Servicing ticket, or the "Ship this instrument" shipping ticket). Both
  * cases are the same mechanism under the hood: a normal row in `tickets`
  * with `source_ticket_id` set, surfaced back here via `child_tickets` from
- * GET /tickets/:id. See NOTES.md.
+ * GET /tickets/:id.
  *
  * Design decisions (all per explicit product direction, not just
  * engineering convenience):

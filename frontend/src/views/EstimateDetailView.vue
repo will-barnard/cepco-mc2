@@ -6,8 +6,7 @@
  * it to ticket(s) directly without waiting on the customer
  * (POST /:id/create-tickets). Both call the same
  * createTicketsForEstimate() on the backend as the customer's own confirm
- * click, so whichever happens first "wins" and the other is a no-op — see
- * NOTES.md.
+ * click, so whichever happens first "wins" and the other is a no-op.
  */
 import { ref, computed, onMounted } from 'vue';
 import { RouterLink } from 'vue-router';

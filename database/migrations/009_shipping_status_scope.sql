@@ -8,7 +8,7 @@
 --     Progress/Done keep this, so they stay available everywhere)
 --   - non-empty     -> only the listed ticket_category keys
 -- See backend/src/services/settings.js's statusAppliesToCategory /
--- resolveStatusForCategory / defaultStatusForCategory, and NOTES.md.
+-- resolveStatusForCategory / defaultStatusForCategory.
 --
 -- This backfills the five statuses that Shipping shouldn't offer with
 -- every OTHER current category, which has the same effect as "not

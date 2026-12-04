@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Settings service — the admin-configurable enums from PLAN §8.
+ * Settings service — the admin-configurable enums.
  *
  * Tickets reference settings by *key*, not id. That gives both properties the
  * plan asks for: renames propagate (label is resolved at read time), and a
@@ -108,7 +108,7 @@ async function resolveActive(category, key) {
  * exactly backwards for "every category except shipping"; migration 023
  * converts existing rows).
  *
- * Shipping tickets (§ NOTES.md) were the first, and until N2b's category
+ * Shipping tickets were the first, and until N2b's category
  * reshuffle the *only*, user of this — but shipping sub-tickets are no
  * longer their own category (migration 029 retired the dedicated
  * 'shipping' key; see tickets.is_shipping, migration 028), so their
@@ -210,7 +210,7 @@ async function defaultStatusForCategory(categoryKey, isShipping = false) {
  * retired out from under it (N4a: NewTicketForm.vue, FleetView.vue,
  * routes/tickets.js, routes/purchases.js and routes/shopifyWebhooks.js all
  * used to hardcode a category or priority key that Settings can now retire
- * at any time — see NOTES.md). Throws only if literally nothing in the
+ * at any time). Throws only if literally nothing in the
  * category is active, which would already break ticket creation outright. */
 async function firstActive(category) {
   const rows = await listCategory(category);

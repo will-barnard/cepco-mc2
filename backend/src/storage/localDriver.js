@@ -6,7 +6,7 @@
  *
  * Caveat, deliberately loud: a container volume is a single point of failure
  * with no backup story. This driver is for development and for the window
- * before the GCS bucket exists. See NOTES.md.
+ * before the GCS bucket exists.
  */
 
 const fs = require('fs');

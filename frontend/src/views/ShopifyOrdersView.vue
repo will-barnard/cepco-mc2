@@ -1,6 +1,6 @@
 <script setup>
 /**
- * Settings -> Shopify orders (NOTES §2.111). Three things on one page:
+ * Settings -> Shopify orders. Three things on one page:
  *
  *   - What intake does with each order (switches, saved on change — same
  *     "no separate save button" convention as the rest of Settings).

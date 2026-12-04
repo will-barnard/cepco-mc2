@@ -6,8 +6,7 @@
  * nightly schedule (services/xeroScheduler.js) actually run from, same
  * "exactly one definition of what a sync does" reasoning as
  * services/ceppys.js's sendCeppyDigest. See migration 047 for the two
- * columns this reads/writes on customers (xero_contact_id, xero_synced_at)
- * and NOTES.md for the full design writeup.
+ * columns this reads/writes on customers (xero_contact_id, xero_synced_at).
  *
  * Algorithm, once per run:
  *   1. Fetch every Xero contact and every MC2 customer in full (small
@@ -772,8 +771,8 @@ async function createCustomerInXero(customer) {
 }
 
 /**
- * One-time catch-up for Xero edits the sync missed before the date fix
- * (NOTES.md 2.114 / 2.115). Before that fix, every sync read every linked
+ * One-time catch-up for Xero edits the sync missed before the date fix.
+ * Before that fix, every sync read every linked
  * pair as "unchanged" and stamped xero_synced_at = now() on it. So an edit
  * made in Xero before the fix now looks *older* than the last sync and the
  * timestamp check will never pick it up -- that's why a corrected name

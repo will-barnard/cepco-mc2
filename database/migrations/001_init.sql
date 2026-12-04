@@ -2,7 +2,7 @@
 -- Chicago Electric Piano — Mission Control v2
 -- Phase 1 schema
 --
--- Configurable-enum strategy (PLAN §8):
+-- Configurable-enum strategy:
 --   Tickets store the *stable key* of a settings row (e.g. 'in_progress'),
 --   never its numeric id, plus a label snapshot taken at write time.
 --     - Renaming a setting changes only its label -> renames propagate,

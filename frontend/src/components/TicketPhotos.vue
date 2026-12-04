@@ -1,6 +1,6 @@
 <script setup>
 /**
- * Ticket photos (PLAN §10) — built to be the least annoying part of the app.
+ * Ticket photos — built to be the least annoying part of the app.
  *
  * Design decisions, all in service of "as easy to use as possible":
  *   - Photos upload the moment they're chosen. No separate submit button to

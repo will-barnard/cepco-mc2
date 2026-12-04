@@ -19,7 +19,7 @@ const departing = ref([]);
 const loading = ref(true);
 
 // Same shop-local "today" the rental calendar and the /rentals/departing
-// query use — see NOTES.md §2.13.
+// query use.
 const shopToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
 
 function daysUntil(dateStr) {
@@ -199,7 +199,7 @@ onMounted(async () => {
     loadPriorityAndTodos(),
     loadMine(),
     loadUnassigned(),
-    // Rental departures are an admin-only headline (§ per NOTES.md) — skip
+    // Rental departures are an admin-only headline — skip
     // the request entirely for everyone else.
     auth.isAdmin ? api.get('/rentals/departing', { within_days: 7 }).then((r) => { departing.value = r; }) : null,
   ]);
@@ -213,7 +213,7 @@ onMounted(async () => {
       <h1>Shop overview</h1>
       <div class="row nowrap">
         <!-- Consolidated: New ticket/New task/Parts & Supplies are one
-             tabbed page now (NewView.vue) -- see NOTES.md. -->
+             tabbed page now (NewView.vue). -->
         <RouterLink to="/new" class="btn primary">+ New…</RouterLink>
       </div>
     </div>

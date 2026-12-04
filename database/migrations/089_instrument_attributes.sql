@@ -1,6 +1,6 @@
 -- ===========================================================================
 -- Instrument attributes: Mark becomes one of a list, and Rhodes suitcase
--- amp type is the second (NOTES.md §2.108).
+-- amp type is the second.
 --
 -- Mark (085/086) was built as one bespoke field: instrument_models.mark on
 -- the catalog, instruments.mark_override on a piece. The suitcase amp --

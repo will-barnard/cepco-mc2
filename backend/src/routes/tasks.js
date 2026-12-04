@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Ticket tasks (migration 022, NOTES.md §2.28) — a ticket's short-lived,
+ * Ticket tasks (migration 022) — a ticket's short-lived,
  * per-tech work items. Deliberately lighter than every other per-ticket
  * concept it sits next to: no status workflow of its own (just done/not
  * done), no queue position that other queues need to agree with, no

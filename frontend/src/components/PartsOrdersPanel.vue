@@ -4,7 +4,7 @@
  *   - The "+ New" page's Parts/Supplies tab (NewView.vue), full view:
  *     filter, add, edit any field, remove, and a "+ Add" button on each
  *     vendor box to add another item for that vendor in place. This
- *     replaced the old standalone /parts route (see NOTES.md).
+ *     replaced the old standalone /parts route.
  *   - DashboardView.vue's Parts/Supplies card, for whichever employees
  *     Settings -> Staff accounts has opted in (employees.show_parts_on_dashboard,
  *     migration 058) -- `compact` there: needed items only, no filter and
@@ -12,7 +12,7 @@
  *     keeps its "+ Add", same as the full view.
  *
  * Two states only: needed -> ordered, plus the day it was ordered
- * (migration 074, NOTES.md §2.102). Delivered/cancelled are gone from the
+ * (migration 074). Delivered/cancelled are gone from the
  * UI; old rows with those statuses are archived and never shown here.
  *
  * A ticket-linked order (Vendor Orders, TicketVendorOrders.vue) is just a

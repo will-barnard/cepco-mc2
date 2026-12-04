@@ -1,4 +1,4 @@
--- Tasks (PLAN follow-up, NOTES.md §2.28): a ticket's short-lived, per-tech
+-- Tasks: a ticket's short-lived, per-tech
 -- work items — the granular "what do I actually do next" list that sits
 -- underneath a ticket, distinct from every other per-ticket concept:
 --   - Not a sub-ticket (migration 008/§2.22): a sub-ticket is a full ticket

@@ -69,7 +69,7 @@ async function sendReceipt() {
 const money = (n) => `$${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 
 /** purchase_date is a plain 'YYYY-MM-DD' string — parse from parts, not
- * `new Date(str)`, so it can't display a day off (see NOTES.md §2.13). */
+ * `new Date(str)`, so it can't display a day off. */
 function formatDate(ymd) {
   if (!ymd) return '—';
   const [y, m, d] = ymd.split('-').map(Number);

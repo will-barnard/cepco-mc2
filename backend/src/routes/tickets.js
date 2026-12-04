@@ -248,7 +248,7 @@ router.get('/', asyncHandler(async (req, res) => {
   // DESC here is deliberate, and separate from Settings -> Ticket statuses'
   // own ordering: that page (and defaultStatusForCategory, which picks a
   // new ticket's starting status) walks ticket_status lowest-sort_order-
-  // first — see migration 038 / NOTES.md §2.41 — but the Queue and
+  // first — see migration 038 — but the Queue and
   // dashboard read top-to-bottom the other way, highest sort_order first,
   // per §2.43. The two orderings share the same sort_order column on
   // purpose (reordering statuses in Settings still reorders the Queue's
@@ -559,7 +559,7 @@ async function resolveNewTicketFields(b) {
   const subcategory = await resolveSubcategory(category.key, b.subcategory_key, b.subcategory_other_text);
 
   // Status options are category- *and* is_shipping-aware (e.g. a shipping
-  // sub-ticket only offers Not Started/In Progress/Done — see NOTES.md and
+  // sub-ticket only offers Not Started/In Progress/Done — see
   // migration 028) — resolve/default against this ticket's actual category
   // and shipping flag rather than the raw settings list.
   const isShipping = b.is_shipping === true;
@@ -781,8 +781,8 @@ async function insertTicketRow(client, b, resolved, createdById) {
   // (ticket_category.meta.auto_task_from_title, migration 051) rather
   // than a hardcoded category key — this used to check
   // `category.key === 'housekeeping'` directly, exactly the kind of
-  // hardcoded-key fragility N4a already called out elsewhere (see
-  // NOTES.md); Housekeeping and Daily To-Do's both have the flag set
+  // hardcoded-key fragility N4a already called out elsewhere;
+  // Housekeeping and Daily To-Do's both have the flag set
   // today. Shipping tickets get the same treatment via the is_shipping
   // flag instead of a category flag, since "is this a shipping job" is
   // already tracked per-ticket rather than per-category (migration 028)
@@ -1005,7 +1005,7 @@ router.post('/', asyncHandler(async (req, res) => {
   // That's still true for every OTHER category — a client can't sneak
   // is_shipping: true onto a Repairs & Restoration ticket — but every
   // ticket manually created under Orders & Shipping *is* one: there's no
-  // longer a checkbox asking (see NOTES.md), because in practice nobody
+  // longer a checkbox asking, because in practice nobody
   // was creating a real billable order by hand through this form — those
   // arrive automatically via the Shopify webhook (routes/shopifyWebhooks.js,
   // which calls insertTicketRow directly and never sets is_shipping, so
@@ -1488,7 +1488,7 @@ router.post('/:id/rename', asyncHandler(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------------------
-// Queue reordering — open to any signed-in user (per NOTES.md: this used to
+// Queue reordering — open to any signed-in user (this used to
 // be admin-only via one-step up/down swaps; the dedicated Queue view
 // (frontend QueueView.vue) replaced that with drag-and-drop, which needs a
 // "here's the whole new order" call rather than a series of single swaps).
@@ -1640,9 +1640,9 @@ router.post('/reorder-queue', asyncHandler(async (req, res) => {
 
 // ---------------------------------------------------------------------------
 // "Create shipping ticket" — spins up a linked ticket in the Shipping
-// category for this ticket's instrument, plus its shipments record (PLAN §7:
-// deeper packing jobs get "own ticket type, reuses the existing... Shipping
-// Checklist pattern"). Both are created in one transaction so a failure
+// category for this ticket's instrument, plus its shipments record
+// (deeper packing jobs get their own ticket and reuse the Shipping
+// Checklist pattern). Both are created in one transaction so a failure
 // partway through can't leave a shipping ticket with no shipment behind it,
 // same principle as routes/purchases.js's instrument+ticket+purchase insert.
 // ---------------------------------------------------------------------------

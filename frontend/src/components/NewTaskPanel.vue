@@ -2,7 +2,7 @@
 /**
  * New Task tab of the consolidated "+ New" page (NewView.vue) -- what used
  * to be the admin-only Settings -> Ephemeral tasks page (EphemeralTasksView.vue,
- * now removed; router.js no longer has that route at all -- see NOTES.md).
+ * now removed; router.js no longer has that route at all).
  * Ephemeral tasks (migration 054) are the same lightweight, per-tech
  * ticket_tasks row a real ticket's task list already uses, just with no
  * ticket_id -- a shop-wide scratch to-do list for things that don't

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * N7 (boss-list scope, scaffold — see migration 036 and NOTES.md). Admin
+ * N7 (boss-list scope, scaffold — see migration 036). Admin
  * CRUD plus a read endpoint over `instrument_models`, the ragged tree of
  * model names sitting beneath each of instruments.FAMILIES' keys. Those
  * keys themselves are untouched by this file — `family` here is just

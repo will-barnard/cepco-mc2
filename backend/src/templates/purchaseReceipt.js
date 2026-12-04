@@ -31,7 +31,7 @@ const escapeHtml = (s) => String(s ?? '')
   .replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;');
 
-/** purchase_date is a plain 'YYYY-MM-DD' string (see NOTES.md §2.13) — parse
+/** purchase_date is a plain 'YYYY-MM-DD' string — parse
  * it from its parts, never `new Date(thatString)`, so it can't land on the
  * wrong day for whoever's reading the email. */
 function formatDate(ymd) {

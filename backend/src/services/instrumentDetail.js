@@ -5,7 +5,7 @@
  * reads this for every instrument, customer-owned or shop stock
  * (GET /api/instruments/:id, and GET /api/inventory/:id for old links).
  * Moved out of routes/inventory.js when customer instruments got the same
- * page (NOTES.md §2.107); the inventory list's row shape (LIST_SELECT)
+ * page; the inventory list's row shape (LIST_SELECT)
  * came with it so the list and the page can't drift apart.
  */
 

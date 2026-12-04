@@ -2,8 +2,8 @@
 -- Shared-computer quick switching (shop floor kiosk mode).
 --
 -- Junior/senior staff switch identities on a shared browser with a single
--- tap and no credential (accepted risk for a shop-floor machine — see
--- NOTES.md). Admin accounts are higher value, so switching *into* an admin
+-- tap and no credential (accepted risk for a shop-floor machine).
+-- Admin accounts are higher value, so switching *into* an admin
 -- additionally requires this 4-digit PIN, checked the same way a password
 -- is: hashed at rest, never stored or logged in the clear.
 --

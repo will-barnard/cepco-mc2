@@ -1,6 +1,6 @@
 -- One-time data fix: apply the shop's Consignment Tracking sheet
 -- (assets/CEPCo Inventory Log - Consignment Tracking.csv) to the pieces the
--- Inventory Log import created (NOTES.md §2.103).
+-- Inventory Log import created.
 --
 -- Matched by import_key — the importer's stable per-row key — so this is a
 -- no-op on any database that never ran the import (dev, a fresh rebuild).

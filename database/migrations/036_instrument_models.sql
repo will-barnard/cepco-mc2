@@ -1,5 +1,5 @@
 -- N7 (boss-list scope, scaffold only — explicit call: build the structure
--- now, the boss's real list arrives later as a CSV; see NOTES.md). The 7
+-- now, the boss's real list arrives later as a CSV). The 7
 -- existing instruments.family keys (rhodes, wurlitzer, hohner, strings,
 -- organ, amp, rarity) are left completely unchanged — they're a join key
 -- in five places (instruments, qc_templates, standard_procedures,

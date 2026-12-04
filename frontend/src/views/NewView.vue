@@ -3,7 +3,7 @@
  * "+ New" -- the consolidated New Ticket / New Task / Parts & Supplies
  * page that replaced the Dashboard's separate "New ticket" and "New
  * ephemeral task" buttons, plus the standalone /parts page (PartsView.vue,
- * removed). See NOTES.md.
+ * removed).
  *
  * Three folder-style tabs (styles.css's .folder-tab*), New Ticket first
  * since that's the by-far-most-common reason someone lands here. The

@@ -1,5 +1,5 @@
--- Customer-facing quotes ("Estimates" in the UI) — resolves NOTES.md §2.7's
--- flagged tension. PLAN §5 wants confirming an estimate to auto-generate
+-- Customer-facing quotes ("Estimates" in the UI).
+-- Confirming an estimate should auto-generate
 -- its ticket(s); 001_init.sql's `estimates` table requires a ticket_id up
 -- front, which only ever fit the *other* thing that table does (a tech's
 -- post-intake hours/parts estimate logged against a ticket that already

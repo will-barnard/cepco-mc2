@@ -1,7 +1,7 @@
 <script setup>
 /**
  * Estimates — customer-facing quotes (routes/quotes.js; `estimates` rows
- * with kind='customer_quote', see NOTES.md). Defaults to "Ongoing" (the
+ * with kind='customer_quote'). Defaults to "Ongoing" (the
  * backend's own default when no ?status= is given): everything short of a
  * finished conversion to ticket(s), since once tickets exist the Tickets
  * page is where the work actually gets tracked.

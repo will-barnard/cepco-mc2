@@ -89,7 +89,7 @@ router.post('/pin', requireAuth, asyncHandler(async (req, res) => {
 }));
 
 // Switch the active identity on this browser without a full re-login. Any
-// signed-in session can call this (see NOTES.md — deliberately not scoped to
+// signed-in session can call this (deliberately not scoped to
 // "kiosk" devices, since the server has no reliable way to tell those apart
 // from a personal laptop). Switching into a non-admin needs nothing further;
 // switching into an admin needs that admin's PIN.

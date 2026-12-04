@@ -9,7 +9,7 @@
  * instrument/procedure line items with no ticket yet) have nothing in
  * common, so sharing handlers would just mean branching on `kind`
  * everywhere. Every route here hardcodes kind = 'customer_quote' and never
- * touches a 'ticket_estimate' row. See NOTES.md for the full writeup.
+ * touches a 'ticket_estimate' row.
  */
 
 const express = require('express');
@@ -475,8 +475,8 @@ router.post('/:id/send', asyncHandler(async (req, res) => {
 // ---------------------------------------------------------------------------
 // Convert to ticket(s) — one ticket per distinct instrument on the
 // estimate (per-instrument tickets keep the same status/assignee/QC
-// tracking every other ticket gets; see NOTES.md for why this isn't one
-// combined multi-instrument ticket). Shared with the public confirm route,
+// tracking every other ticket gets, which one combined multi-instrument
+// ticket wouldn't). Shared with the public confirm route,
 // which calls this same function so "staff clicked Create ticket first"
 // and "customer confirmed first" can never both fire — whichever happens
 // first flips status to 'ticket_created' and the other becomes a no-op.
@@ -590,7 +590,7 @@ async function createTicketsForEstimate(estimate, createdById) {
       );
 
       // Each procedure line item that just landed on this ticket becomes
-      // one of its tasks (migration 022, NOTES.md §2.28) — technician_id
+      // one of its tasks (migration 022) — technician_id
       // starts unassigned (a quote doesn't know who'll actually do the
       // work; a tech claims it later, or an admin assigns it), and
       // position stacks in the same sort_order the items were already

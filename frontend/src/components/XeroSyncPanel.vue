@@ -128,7 +128,7 @@ async function tidyXeroContacts(apply) {
 
 // Missed Xero changes (POST /xero/missed-changes): edits made in Xero
 // before the sync's date fix were stamped as synced without being pulled,
-// so only a value-by-value compare finds them (NOTES.md 2.115). Lists the
+// so only a value-by-value compare finds them. Lists the
 // differences, everything ticked by default; Pull writes the ticked ones
 // into MC2 and the list refreshes with whatever's left.
 const checkingMissed = ref(false);

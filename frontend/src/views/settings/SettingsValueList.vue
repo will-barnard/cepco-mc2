@@ -297,7 +297,7 @@ async function setStatusColor(row, color) {
   }
 }
 
-// Per-status "Unlocks tasks" flag (migration 022, NOTES.md §2.28) — whether
+// Per-status "Unlocks tasks" flag (migration 022) — whether
 // a ticket sitting in this status has its tasks surfaced on anyone's
 // dashboard (stores.js's unlocksTasks). Same on/off-meta-flag pattern as
 // every toggle above, just scoped to ticket_status rows instead of
@@ -334,7 +334,7 @@ async function saveQueueGroup(row, value) {
 }
 
 // Which ticket categories a status is EXCLUDED from (empty/absent meta
-// means "every category" — see NOTES.md and services/settings.js). A
+// means "every category" — see services/settings.js). A
 // denylist, not an allowlist (N4a) — unchecking a box means "this category
 // is excluded," so a category added later in Settings is unaffected by
 // this status's existing exclusions and stays available by default,

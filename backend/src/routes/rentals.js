@@ -37,7 +37,7 @@ router.get('/', asyncHandler(async (req, res) => {
 // ---------------------------------------------------------------------------
 // Departing soon — powers the admin dashboard headline (7 days out through
 // the day it leaves). "Today" is computed in the shop's own timezone, not
-// whatever the database container defaults to — see NOTES.md §2.13.
+// whatever the database container defaults to.
 // ---------------------------------------------------------------------------
 router.get('/departing', asyncHandler(async (req, res) => {
   const withinDays = Math.min(Math.max(parseInt(req.query.within_days, 10) || 7, 1), 60);

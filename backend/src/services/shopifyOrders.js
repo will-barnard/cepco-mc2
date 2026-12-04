@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Shopify order intake v2 (migration 093, NOTES §2.111).
+ * Shopify order intake v2 (migration 093).
  *
  * The webhook route records each delivery here (recordOrder) and replies
  * 200 straight away; processOrder() then works through four steps, saving

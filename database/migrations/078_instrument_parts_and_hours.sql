@@ -1,4 +1,4 @@
--- Parts & labor on an inventory instrument (NOTES.md §2.105).
+-- Parts & labor on an inventory instrument.
 --
 -- An itemized list of what went into a piece: each line is either typed in
 -- or picked from Parts & Accessories stock (inventory_parts). "Reserved" =

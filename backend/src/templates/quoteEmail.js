@@ -9,7 +9,7 @@
  * itself — a GET link that changes state is a bad idea in email (some mail
  * clients/security scanners prefetch every link in a message), so the
  * button only ever *shows* the quote; confirming or declining happens from
- * a real click once the customer is looking at it. See NOTES.md.
+ * a real click once the customer is looking at it.
  */
 
 const fs = require('fs');

@@ -1,6 +1,6 @@
 <script setup>
 /**
- * QC rounds (PLAN §6, migration 021; per-round signoffs reworked for Q6;
+ * QC rounds (migration 021; per-round signoffs reworked for Q6;
  * checklist grouped by service category for Q4). Rigor tiers are retired:
  * every ticket follows the same standardized round progression, and the
  * ticket overall needs 2 rounds passed (see routes/qc.js's

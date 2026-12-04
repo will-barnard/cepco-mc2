@@ -3,9 +3,8 @@
 const config = require('./config');
 
 /**
- * Thin Resend client — PLAN's Phase 2 email integration, brought forward
- * just far enough for the purchase-receipt email (PLAN §12 doesn't cover
- * this specifically; it's new with the inventory-purchase flow). No SDK
+ * Thin Resend client, written for the purchase-receipt email from the
+ * inventory-purchase flow. No SDK
  * dependency: Resend's send endpoint is one POST, and Node 20's built-in
  * `fetch` covers it without adding to package.json.
  *

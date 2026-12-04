@@ -9,7 +9,7 @@
  * in email (mail security scanners and some clients prefetch every link
  * in a message body), so anything the customer can actually do — here,
  * just "mark as seen" — happens from a real click once they're looking at
- * the page itself. See routes/publicProgressUpdates.js and NOTES.md.
+ * the page itself. See routes/publicProgressUpdates.js.
  */
 
 const fs = require('fs');

@@ -7,8 +7,7 @@
  * Same division of labor as routes/quotes.js: this file is staff-only
  * (requireAuth) and never looks anything up by confirm_token; the public
  * router is the only thing that does. See migration 020 (original name:
- * status reports), migration 046 (renamed to progress updates), and
- * NOTES.md.
+ * status reports), and migration 046 (renamed to progress updates).
  *
  * Deliberately NOT nested under /tickets/:id — same flat-resource-with-
  * ticket_id convention as routes/invoices.js and routes/shipments.js.
@@ -157,7 +156,7 @@ router.post('/', asyncHandler(async (req, res) => {
 // Update — the reporter's own summary, and (since they're report-owned
 // copies once pulled, not live ticket data) the snapshotted notes text too.
 // Editable at any status, sent or not — a progress update is meant to keep
-// being touched up after the link's already gone out; see NOTES.md.
+// being touched up after the link's already gone out.
 // ---------------------------------------------------------------------------
 router.patch('/:id', asyncHandler(async (req, res) => {
   const b = req.body || {};

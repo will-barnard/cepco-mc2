@@ -1,7 +1,7 @@
 <script setup>
 /**
- * Shipment record for a "Shipping" category ticket (PLAN §7's "Shipping
- * Checklist" pattern — method, contact info, international flag, tracking,
+ * Shipment record for a "Shipping" category ticket (the old "Shipping
+ * Checklist" sheet — method, contact info, international flag, tracking,
  * and a packing checklist auto-seeded per instrument family). Created
  * alongside the ticket by TicketDetailView's "Create shipping ticket"
  * button (routes/tickets.js), so in practice there's exactly one shipment

@@ -55,7 +55,7 @@ const filtered = computed(() => procedures.value.filter((p) => (
 // Parts-by-variant (migration 043) — a procedure prices its parts either
 // nothing at all (hours-only labor), a single flat amount, or one of
 // these four key-count columns, never a mix. `outlier_hours` (same
-// migration) only applies to hours-based procedures — see NOTES.md and
+// migration) only applies to hours-based procedures — see
 // routes/quotes.js's outlierBufferFor for what it feeds into.
 const VARIANT_FIELDS = [
   { key: 'piano_bass', label: 'Piano Bass' },

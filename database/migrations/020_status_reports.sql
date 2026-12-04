@@ -8,7 +8,7 @@
 -- versions: "Generate status report" creates it once, and the same
 -- row/link is reused across "Update from ticket" and any re-send, the
 -- same way estimates.confirm_token is reused across quote re-sends
--- (routes/quotes.js). See NOTES.md.
+-- (routes/quotes.js).
 --
 -- service_done_notes/service_needed_notes are *snapshots*, pulled from the
 -- ticket's own columns (migration 016) only on generate/refresh, never

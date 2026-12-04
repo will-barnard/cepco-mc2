@@ -1,6 +1,5 @@
 -- ===========================================================================
--- Ownership history, and a sale moves the piece to its buyer
--- (NOTES.md §2.107).
+-- Ownership history, and a sale moves the piece to its buyer.
 --
 -- An instrument is one row for its whole life: a customer's piano we
 -- service, that the shop buys, restores, sells to someone else, who brings

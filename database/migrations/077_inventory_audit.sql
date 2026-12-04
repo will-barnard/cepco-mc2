@@ -1,4 +1,4 @@
--- Inventory audit (NOTES.md §2.104). The Inventory Log import plus the
+-- Inventory audit. The Inventory Log import plus the
 -- consignment fixes (072/075/076) changed a lot of data at once; the shop
 -- is checking every piece by hand. Each instrument and each parts &
 -- accessories row gets an "audited" mark — who and when, NULL = not yet.
