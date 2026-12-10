@@ -344,6 +344,28 @@ function excludedCategoriesForStatusRow(row) {
   return Array.isArray(excluded) && excluded.length ? excluded : [];
 }
 
+// Whether a status is offered on shipping tickets (tickets.is_shipping --
+// "Ship this instrument" sub-tickets and anything created as a shipping
+// job, migration 028). meta.excluded_for_shipping (migration 029) is checked
+// independently of the category boxes, in both stores.js's
+// statusesForCategory and services/settings.js's statusAppliesToCategory,
+// so a status can be enabled for Orders & Shipping / uShip and still be
+// hidden on a shipping ticket. This box is the only way to see or change
+// that flag. Checked means "applies to shipping tickets," i.e. NOT
+// excluded -- same direction as the category boxes beside it.
+async function toggleStatusShipping(row, checked) {
+  error.value = '';
+  const meta = { ...row.meta };
+  if (checked) delete meta.excluded_for_shipping;
+  else meta.excluded_for_shipping = true;
+  try {
+    await api.patch(`/settings/${row.id}`, { meta });
+    await refresh();
+  } catch (err) {
+    error.value = err.message;
+  }
+}
+
 async function toggleStatusCategory(row, categoryKey, checked) {
   error.value = '';
   const current = excludedCategoriesForStatusRow(row);
@@ -522,6 +544,17 @@ onMounted(refresh);
                     @change="toggleStatusCategory(row, cat.key, $event.target.checked)"
                   />
                   <span class="small">{{ cat.label }}</span>
+                </label>
+                <label
+                  class="checkbox status-shipping-check"
+                  title="Offer this status on shipping tickets (Ship this instrument sub-tickets and other shipping jobs), whatever their category"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="!row.meta.excluded_for_shipping"
+                    @change="toggleStatusShipping(row, $event.target.checked)"
+                  />
+                  <span class="small">Shipping tickets</span>
                 </label>
               </div>
             </td>

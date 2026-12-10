@@ -419,6 +419,12 @@ label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 
 .status-category-checks {
   display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; max-width: 260px;
 }
+/* Shipping-ticket toggle (meta.excluded_for_shipping) sits on its own line
+   under the category boxes -- it cuts across categories, so it shouldn't read
+   as one more category. */
+.status-category-checks .status-shipping-check {
+  flex-basis: 100%; margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border);
+}
 @media (max-width: 900px) {
   .status-category-checks { flex-wrap: nowrap; max-width: none; }
 }
