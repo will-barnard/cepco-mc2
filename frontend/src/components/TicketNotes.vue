@@ -92,6 +92,16 @@ const xeroLoading = ref(false);
 const xeroError = ref('');
 const showEarlierXero = ref(false);
 
+// Shopify order intake posts "Shopify order #1541 placed Dec 11, 2026: ..."
+// to the customer's Xero History & Notes (services/shopifyOrders.js's
+// xeroNoteText). Nobody typed those, and a shipping ticket already has the
+// order's items in its own note -- while every *other* order the customer
+// placed would show up on this ticket too, since Xero history is per
+// contact. So they're left off tickets; they're still in Xero and on the
+// customer's page.
+const INTAKE_ORDER_NOTE = /^Shopify order \S+ placed /;
+const isIntakeOrderNote = (r) => INTAKE_ORDER_NOTE.test(r.details || '');
+
 async function loadXeroNotes() {
   xeroNotes.value = [];
   xeroError.value = '';
@@ -103,7 +113,7 @@ async function loadXeroNotes() {
     const res = await api.get(`/customers/${customerId}/xero-history`);
     // Bail if the ticket's customer changed while this was in flight.
     if (props.ticket.customer_id !== customerId) return;
-    xeroNotes.value = (res.records || []).filter((r) => r.kind === 'note' && r.at);
+    xeroNotes.value = (res.records || []).filter((r) => r.kind === 'note' && r.at && !isIntakeOrderNote(r));
     if (res.error) xeroError.value = `Couldn't load notes from Xero: ${res.error}`;
   } catch (err) {
     xeroError.value = `Couldn't load notes from Xero: ${err.message}`;

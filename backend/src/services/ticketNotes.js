@@ -145,6 +145,24 @@ function parseXeroDate(rec) {
   return null;
 }
 
+// Xero hands History & Notes text back HTML-escaped: a "×" that went in
+// comes back as "&#215;", "&" as "&amp;", and so on (Shopify order notes,
+// Dec 2026 -- "1&#215; Sweatshirt"). Every page that shows these renders
+// them as plain text, so turn the entities back into characters here.
+const NAMED_ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', times: '×',
+};
+function decodeEntities(text) {
+  return String(text || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, code) => {
+    if (code[0] === '#') {
+      const n = code[1] === 'x' || code[1] === 'X' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+    }
+    const named = NAMED_ENTITIES[code.toLowerCase()];
+    return named === undefined ? m : named;
+  });
+}
+
 // The ticket page loads this automatically now (Nov 2026 -- the old
 // collapsed "History from Xero" section with its Refresh button is gone),
 // so every ticket view for a linked customer asks for it. Xero allows 60
@@ -172,9 +190,9 @@ async function fetchHistory(contactId) {
     .map((r) => ({
       at: parseXeroDate(r),
       kind: /note/i.test(r.Changes || '') ? 'note' : 'activity',
-      changes: r.Changes || '',
-      user: r.User || '',
-      details: r.Details || '',
+      changes: decodeEntities(r.Changes),
+      user: decodeEntities(r.User),
+      details: decodeEntities(r.Details),
     }))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   historyCache.set(contactId, { at: Date.now(), records });
