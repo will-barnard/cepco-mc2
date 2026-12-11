@@ -27,9 +27,10 @@ router.use((req, res, next) => {
 // fails (database down) the 500 makes Shopify retry, which is what we want.
 //
 // orders/paid is what releases a ticket that was waiting for payment.
-// orders/updated is accepted (it carries payment changes too) but isn't
-// needed.
-const ORDER_TOPICS = new Set(['orders/create', 'orders/paid', 'orders/updated', 'orders/cancelled']);
+// orders/fulfilled archives the order's intake tickets (migration 105).
+// orders/updated is accepted (it carries payment and fulfillment changes
+// too) but isn't needed.
+const ORDER_TOPICS = new Set(['orders/create', 'orders/paid', 'orders/updated', 'orders/cancelled', 'orders/fulfilled']);
 
 router.post('/webhooks', asyncHandler(async (req, res) => {
   const topic = req.get('X-Shopify-Topic') || '';

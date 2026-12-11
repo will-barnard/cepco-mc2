@@ -20,10 +20,11 @@
 const config = require('../config');
 const { adminApiRequest } = require('../shopify');
 
-// orders/paid releases tickets that wait for payment. orders/updated was
+// orders/paid releases tickets that wait for payment; orders/fulfilled
+// archives the order's tickets (migration 105). orders/updated was
 // dropped: it fires on every edit of every order and intake doesn't need
 // it (the route still accepts it if something else subscribes it).
-const TOPICS = ['orders/create', 'orders/paid', 'orders/cancelled'];
+const TOPICS = ['orders/create', 'orders/paid', 'orders/cancelled', 'orders/fulfilled'];
 
 async function registerShopifyWebhooks() {
   if (!config.storage.publicBaseUrl) {

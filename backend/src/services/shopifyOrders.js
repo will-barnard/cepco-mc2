@@ -77,6 +77,9 @@ const DEFAULT_INTAKE = {
   create_tickets: true,
   skip_pos: true,
   wait_for_payment: true,
+  // Migration 105: when Shopify marks the order fulfilled, archive the
+  // tickets intake made for it (never a restoration ticket).
+  archive_on_fulfill: true,
 };
 
 const xeroConfigured = () => Boolean(config.xero.clientId && config.xero.clientSecret);
@@ -276,6 +279,45 @@ async function archiveOrderTickets(shopifyOrderId) {
   });
 }
 
+// An order is fulfilled when every item has shipped (or been marked
+// fulfilled by hand) -- 'partial' doesn't count. orders/fulfilled always
+// means this; orders/updated carries it in fulfillment_status.
+function isFulfilled(topic, order) {
+  return topic === 'orders/fulfilled' || order.fulfillment_status === 'fulfilled';
+}
+
+/**
+ * Archive the tickets order intake made for a fulfilled order (migration
+ * 105), with a note on each saying why. `ticketIds` is the order row's
+ * ticket_ids; null means an order from before intake v2, whose tickets are
+ * found by shopify_order_id instead (the old intake's tickets).
+ *
+ * A restoration ticket is never archived here, even though restoration
+ * intake adds it to ticket_ids too (restorationIntake.confirm): it's the
+ * restoration job itself, linked to the sale, and can outlive the order's
+ * fulfillment by months. Tickets already archived are left alone.
+ */
+async function archiveFulfilledTickets(shopifyOrderId, ticketIds = null) {
+  if (Array.isArray(ticketIds) && !ticketIds.length) return 0;
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `SELECT t.id FROM tickets t
+        WHERE t.archived = FALSE
+          AND ${ticketIds ? 't.id = ANY($1::int[])' : 't.shopify_order_id = $1'}
+          AND NOT EXISTS (SELECT 1 FROM shopify_restoration_intake r WHERE r.ticket_id = t.id)`,
+      [ticketIds || String(shopifyOrderId)],
+    );
+    for (const { id } of rows) {
+      // No author, so it isn't posted to Xero -- same as the cancel note.
+      // eslint-disable-next-line no-await-in-loop
+      await insertNote(client, { ticketId: id, body: 'Order fulfilled in Shopify.', createdBy: null });
+      // eslint-disable-next-line no-await-in-loop
+      await client.query('UPDATE tickets SET archived = TRUE, updated_at = now() WHERE id = $1', [id]);
+    }
+    return rows.length;
+  });
+}
+
 /**
  * Store a webhook delivery. Returns the row (or null when there's nothing
  * to track). Never calls Shopify or Xero -- this is the part the webhook
@@ -285,6 +327,7 @@ async function recordOrder(topic, order) {
   if (!order || !order.id) return null;
   const shopifyOrderId = String(order.id);
   const cancelled = topic === 'orders/cancelled' || Boolean(order.cancelled_at);
+  const fulfilled = isFulfilled(topic, order);
 
   if (topic !== 'orders/create') {
     const { rows } = await query('SELECT id FROM shopify_orders WHERE shopify_order_id = $1', [shopifyOrderId]);
@@ -296,29 +339,34 @@ async function recordOrder(topic, order) {
         // behaviour that still matters (cancel archives its ticket) and
         // otherwise leave it alone.
         if (cancelled) await archiveOrderTickets(shopifyOrderId);
+        else if (fulfilled && (await intakeSettings()).archive_on_fulfill) {
+          await archiveFulfilledTickets(shopifyOrderId);
+        }
         return null;
       }
     }
   }
 
   // A newer payload replaces the stored one; an older one arriving late
-  // (deliveries aren't ordered) doesn't. cancelled only ever turns on.
+  // (deliveries aren't ordered) doesn't. cancelled and fulfilled only ever
+  // turn on.
   const newer = `COALESCE((EXCLUDED.payload->>'updated_at')::timestamptz, now())
                  >= COALESCE((shopify_orders.payload->>'updated_at')::timestamptz, '-infinity'::timestamptz)`;
   const { rows } = await query(
-    `INSERT INTO shopify_orders (shopify_order_id, order_name, financial_status, source_name, cancelled, payload)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+    `INSERT INTO shopify_orders (shopify_order_id, order_name, financial_status, source_name, cancelled, fulfilled, payload)
+     VALUES ($1, $2, $3, $4, $5, $7, $6::jsonb)
      ON CONFLICT (shopify_order_id) DO UPDATE SET
        payload          = CASE WHEN ${newer} THEN EXCLUDED.payload ELSE shopify_orders.payload END,
        financial_status = CASE WHEN ${newer} THEN EXCLUDED.financial_status ELSE shopify_orders.financial_status END,
        order_name       = COALESCE(EXCLUDED.order_name, shopify_orders.order_name),
        source_name      = COALESCE(EXCLUDED.source_name, shopify_orders.source_name),
        cancelled        = shopify_orders.cancelled OR EXCLUDED.cancelled,
+       fulfilled        = shopify_orders.fulfilled OR EXCLUDED.fulfilled,
        needs_rerun      = TRUE,
        updated_at       = now()
      RETURNING *, (xmax = 0) AS inserted`,
     [shopifyOrderId, order.name || null, order.financial_status || null, order.source_name || null,
-      cancelled, JSON.stringify(order)],
+      cancelled, JSON.stringify(order), fulfilled],
   );
   const row = rows[0];
 
@@ -678,7 +726,7 @@ async function stepXeroNote(row, order, cfg) {
 // ---------------------------------------------------------------------------
 
 const SAVABLE = new Set([
-  'customer_id', 'ticket_ids', 'detail', 'cancel_handled_at',
+  'customer_id', 'ticket_ids', 'detail', 'cancel_handled_at', 'fulfill_handled_at',
   ...STEPS.map((s) => `${s}_status`),
 ]);
 
@@ -738,6 +786,15 @@ async function runSteps(initial) {
       [`${step}_status`]: outcome.status,
       detail: { ...(row.detail || {}), [step]: outcome.message || null },
     });
+  }
+
+  // Fulfilled (migration 105): only once the ticket step has settled, so a
+  // ticket still waiting on payment gets archived when it's made rather
+  // than missed. Stamped either way, so a fulfilled order with the setting
+  // off isn't picked up by every sweep.
+  if (row.fulfilled && !row.fulfill_handled_at && SETTLED.has(row.ticket_status)) {
+    if (cfg.archive_on_fulfill) await archiveFulfilledTickets(String(order.id), row.ticket_ids || []);
+    row = await saveRow(row.id, { fulfill_handled_at: new Date() });
   }
   return row;
 }
@@ -826,6 +883,7 @@ async function sweep() {
                    OR 'failed' IN (o.customer_status, o.xero_contact_status, o.ticket_status, o.xero_note_status)))
              OR (o.xero_note_status = 'waiting' AND c.xero_contact_id IS NOT NULL)
              OR (o.cancelled AND o.cancel_handled_at IS NULL)
+             OR (o.fulfilled AND o.fulfill_handled_at IS NULL AND o.ticket_status IN ('done', 'skipped'))
              OR o.needs_rerun
           )
         ORDER BY o.received_at
@@ -872,6 +930,7 @@ function summarize(row) {
     financial_status: row.financial_status,
     source_name: row.source_name,
     cancelled: row.cancelled,
+    fulfilled: row.fulfilled,
     total: order.total_price ? money(order.total_price, order.currency) : null,
     buyer: customerNameFromOrder(order),
     customer_id: row.customer_id,

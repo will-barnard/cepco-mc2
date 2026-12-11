@@ -76,6 +76,7 @@ const SWITCHES = [
   { key: 'create_tickets', label: 'Create tickets', hint: 'One shipping ticket per order, plus any tickets your tag rules ask for.' },
   { key: 'wait_for_payment', label: 'Wait for payment', hint: "Unpaid orders (bank transfer, manual payment) get their ticket once Shopify marks them paid. Deposits count as paid." },
   { key: 'skip_pos', label: 'Skip in-store (POS) sales', hint: 'No shipping ticket for orders rung up on Shopify POS.' },
+  { key: 'archive_on_fulfill', label: 'Archive tickets when fulfilled', hint: "Once every item on the order is fulfilled in Shopify, its tickets are archived with a note. Restoration tickets are never archived this way." },
   { key: 'create_customers', label: 'Create customers', hint: 'Off: only link orders to customers who already exist (by Shopify account or email).' },
   { key: 'sync_xero_contacts', label: 'Add customers to Xero', hint: 'Links to an existing Xero contact with the same email first; creates one only if there is none.' },
   { key: 'xero_note', label: 'Add order note in Xero', hint: "Each item and the order total, on the customer's Xero History & Notes." },
@@ -562,6 +563,7 @@ onBeforeUnmount(() => clearInterval(timer));
                       {{ o.total }}<span v-if="o.financial_status"> · {{ o.financial_status.replace('_', ' ') }}</span>
                       <span v-if="o.source_name === 'pos'"> · POS</span>
                       <span v-if="o.cancelled" style="color: var(--red)"> · cancelled</span>
+                      <span v-else-if="o.fulfilled"> · fulfilled</span>
                     </div>
                   </td>
                   <td class="nowrap small">{{ fmtWhen(o.received_at) }}</td>
