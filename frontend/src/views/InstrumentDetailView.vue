@@ -22,6 +22,7 @@ import api from '../api';
 import { useAuth, useRefData, useSettings } from '../stores';
 import CustomerSearchSelect from '../components/CustomerSearchSelect.vue';
 import InstrumentPhotoSets from '../components/InstrumentPhotoSets.vue';
+import PhotoLightbox from '../components/PhotoLightbox.vue';
 import InstrumentPartsUsed from '../components/InstrumentPartsUsed.vue';
 import InstrumentModelPicker from '../components/InstrumentModelPicker.vue';
 import AttributeFields from '../components/AttributeFields.vue';
@@ -35,6 +36,16 @@ import {
 } from '../inventory';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
+
+// Popup gallery for the "From tickets" photos (PhotoLightbox.vue). `item` is
+// declared further down; this only reads it once the gallery is opened.
+const viewingTicketPhoto = ref(null);
+const ticketLightboxPhotos = computed(() => (item.value?.ticket_photos || []).map((p) => ({
+  key: p.id,
+  src: `/api/attachments/${p.id}/view`,
+  caption: p.caption,
+  meta: `Ticket #${p.ticket_id} · ${day(p.uploaded_at)}`,
+})));
 
 const router = useRouter();
 const auth = useAuth();
@@ -593,16 +604,17 @@ watch(() => props.id, () => { loading.value = true; load(); });
               <h3 style="margin-top: 16px">From tickets</h3>
               <p class="muted small" style="margin-top: -6px">Photos attached to this piece's tickets — open the ticket to manage them.</p>
               <div class="ticket-photo-grid">
-                <figure v-for="p in item.ticket_photos" :key="p.id">
-                  <a :href="`/api/attachments/${p.id}/view`" target="_blank" rel="noopener">
+                <figure v-for="(p, i) in item.ticket_photos" :key="p.id">
+                  <button type="button" class="photo-open" title="View photo" @click="viewingTicketPhoto = i">
                     <img :src="`/api/attachments/${p.id}/view`" :alt="p.caption || p.file_name || 'Ticket photo'" loading="lazy" />
-                  </a>
+                  </button>
                   <figcaption class="small">
                     <RouterLink :to="{ name: 'ticket', params: { id: p.ticket_id } }">#{{ p.ticket_id }}</RouterLink>
                     <span class="muted"> · {{ p.caption || day(p.uploaded_at) }}</span>
                   </figcaption>
                 </figure>
               </div>
+              <PhotoLightbox v-model:index="viewingTicketPhoto" :photos="ticketLightboxPhotos" />
             </template>
           </section>
         </div>

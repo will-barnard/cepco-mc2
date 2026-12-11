@@ -12,8 +12,9 @@
  * legacy /status-report/:token alias kept for already-emailed links
  * (router.js, migration 046) — same component either way.
  */
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import api from '../api';
+import PhotoLightbox from '../components/PhotoLightbox.vue';
 
 const props = defineProps({ token: { type: String, required: true } });
 
@@ -38,6 +39,12 @@ async function load() {
 onMounted(load);
 
 const photoUrl = (attachmentId) => `/api/public/progress-updates/${props.token}/attachments/${attachmentId}`;
+// Popup gallery (PhotoLightbox.vue). photoUrl is token-scoped and public, so
+// "Copy link" here gives the customer a link that works for whoever they send it to.
+const viewing = ref(null);
+const lightboxPhotos = computed(() => (update.value?.attachments || []).map((a) => ({
+  key: a.id, src: photoUrl(a.id), caption: a.caption,
+})));
 
 async function acknowledge() {
   acking.value = true;
@@ -89,13 +96,14 @@ async function acknowledge() {
       <div v-if="update.attachments.length" class="field">
         <label class="small muted">Photos</label>
         <div class="gallery">
-          <figure v-for="a in update.attachments" :key="a.id">
-            <a :href="photoUrl(a.id)" target="_blank" rel="noopener">
+          <figure v-for="(a, i) in update.attachments" :key="a.id">
+            <button type="button" class="photo-open" title="View photo" @click="viewing = i">
               <img :src="photoUrl(a.id)" :alt="a.caption || 'Photo'" loading="lazy" />
-            </a>
+            </button>
             <figcaption v-if="a.caption">{{ a.caption }}</figcaption>
           </figure>
         </div>
+        <PhotoLightbox v-model:index="viewing" :photos="lightboxPhotos" />
       </div>
 
       <div style="text-align: center; margin-top: 24px">

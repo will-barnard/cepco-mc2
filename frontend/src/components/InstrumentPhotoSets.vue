@@ -19,6 +19,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import api from '../api';
 import { useAuth } from '../stores';
 import { prepareImage, isProbablyImage } from '../imagePipeline';
+import PhotoLightbox from './PhotoLightbox.vue';
 
 const props = defineProps({
   instrumentId: { type: Number, required: true },
@@ -35,6 +36,18 @@ const caps = ref(null);
 const error = ref('');
 
 const viewUrl = (p) => `/api/inventory/photos/${p.id}/view`;
+
+// Popup gallery (PhotoLightbox.vue), scoped to the set the clicked photo is
+// in -- arrowing walks that set, not every photo on the instrument.
+const viewingSetId = ref(null);
+const viewingIndex = ref(null);
+const lightboxPhotos = computed(() => {
+  const set = props.sets.find((s) => s.id === viewingSetId.value);
+  return (set?.photos || []).map((p) => ({
+    key: p.id, src: viewUrl(p), caption: p.caption, meta: set.name,
+  }));
+});
+function openPhoto(setId, i) { viewingSetId.value = setId; viewingIndex.value = i; }
 
 // --- new set --------------------------------------------------------------
 const creating = ref(false);
@@ -268,10 +281,10 @@ onBeforeUnmount(() => queue.value.forEach((q) => q.previewUrl && URL.revokeObjec
       </header>
 
       <div v-if="set.photos.length || queueFor(set.id).length" class="gallery">
-        <figure v-for="p in set.photos" :key="p.id">
-          <a :href="viewUrl(p)" target="_blank" rel="noopener">
+        <figure v-for="(p, i) in set.photos" :key="p.id">
+          <button type="button" class="photo-open" title="View photo" @click="openPhoto(set.id, i)">
             <img :src="viewUrl(p)" :alt="p.caption || p.file_name" loading="lazy" />
-          </a>
+          </button>
           <figcaption>
             <input
               class="caption-input" :value="p.caption" placeholder="Caption…"
@@ -305,6 +318,7 @@ onBeforeUnmount(() => queue.value.forEach((q) => q.previewUrl && URL.revokeObjec
       </div>
       <p v-else class="muted small drop-hint">Drop photos here, or use the buttons above.</p>
     </section>
+    <PhotoLightbox v-model:index="viewingIndex" :photos="lightboxPhotos" />
   </div>
 </template>
 

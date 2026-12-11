@@ -8,16 +8,22 @@
  * summary and the pulled notes stay editable here at any time, sent or
  * not.
  */
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { RouterLink } from 'vue-router';
 import api from '../api';
 import DraftNotice from '../components/DraftNotice.vue';
+import PhotoLightbox from '../components/PhotoLightbox.vue';
 import { useDraft } from '../drafts';
 
 const props = defineProps({ id: { type: String, required: true } });
 
 const update = ref(null);
 const urls = ref({});
+// Popup gallery (PhotoLightbox.vue), on the stable /view route.
+const viewing = ref(null);
+const lightboxPhotos = computed(() => (update.value?.attachments || []).map((a) => ({
+  key: a.id, src: `/api/attachments/${a.id}/view`, caption: a.caption || a.file_name,
+})));
 const loading = ref(true);
 const error = ref('');
 const notice = ref('');
@@ -199,13 +205,14 @@ const when = (ts) => (ts ? new Date(ts).toLocaleString() : null);
         No photos were on the ticket when this update was last pulled.
       </div>
       <div v-else class="gallery">
-        <figure v-for="a in update.attachments" :key="a.id">
-          <a :href="urls[a.id]" target="_blank" rel="noopener">
+        <figure v-for="(a, i) in update.attachments" :key="a.id">
+          <button type="button" class="photo-open" title="View photo" @click="viewing = i">
             <img :src="urls[a.id]" :alt="a.caption || a.file_name" loading="lazy" />
-          </a>
+          </button>
           <figcaption>{{ a.caption || a.file_name }}</figcaption>
         </figure>
       </div>
+      <PhotoLightbox v-model:index="viewing" :photos="lightboxPhotos" />
     </div>
 
     <div class="card">

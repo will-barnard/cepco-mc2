@@ -17,6 +17,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import api from '../api';
 import { prepareImage, isProbablyImage } from '../imagePipeline';
+import PhotoLightbox from './PhotoLightbox.vue';
 
 const props = defineProps({
   checkId: { type: Number, required: true },
@@ -38,6 +39,16 @@ let queueId = 0;
 const busy = computed(() => queue.value.some((q) => q.status === 'preparing' || q.status === 'uploading'));
 
 const base = () => `/qc/checks/${props.checkId}/attachments`;
+
+// Popup gallery (PhotoLightbox.vue), on the stable /view route rather than
+// the 15-minute signed URLs in `urls`.
+const viewing = ref(null);
+const lightboxPhotos = computed(() => photos.value.map((a) => ({
+  key: a.id,
+  src: `/api/qc/attachments/${a.id}/view`,
+  caption: a.caption,
+  meta: `${a.uploader_name || 'Unknown'} · ${new Date(a.uploaded_at).toLocaleString()}`,
+})));
 
 async function load() {
   photos.value = await api.get(base());
@@ -195,10 +206,10 @@ const statusLabel = { queued: 'Waiting', preparing: 'Preparing', uploading: 'Upl
         </figcaption>
       </figure>
 
-      <figure v-for="a in photos" :key="a.id">
-        <a :href="urls[a.id]" target="_blank" rel="noopener">
+      <figure v-for="(a, i) in photos" :key="a.id">
+        <button type="button" class="photo-open" title="View photo" @click="viewing = i">
           <img :src="urls[a.id]" :alt="a.caption || a.file_name" loading="lazy" />
-        </a>
+        </button>
         <figcaption>
           <input
             class="caption-input" :value="a.caption" placeholder="Add a caption…"
@@ -209,6 +220,8 @@ const statusLabel = { queued: 'Waiting', preparing: 'Preparing', uploading: 'Upl
         </figcaption>
       </figure>
     </div>
+
+    <PhotoLightbox v-model:index="viewing" :photos="lightboxPhotos" />
   </div>
 </template>
 

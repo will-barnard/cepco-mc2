@@ -699,6 +699,23 @@ router.post('/checks/:id/attachments', upload.array('files', 10), asyncHandler(a
   res.status(201).json(created);
 }));
 
+/**
+ * Stable URL for an <img> / the popup gallery's "Copy link" -- a redirect to
+ * a freshly signed URL on GCS, streamed for local. Same shape as
+ * /api/attachments/:id/view and /api/inventory/photos/:id/view; auth applies.
+ */
+router.get('/attachments/:id/view', asyncHandler(async (req, res) => {
+  const { rows } = await query('SELECT storage_key, content_type FROM qc_attachments WHERE id = $1', [req.params.id]);
+  if (!rows[0]) throw notFound('Attachment not found');
+  res.set('Cache-Control', 'private, max-age=300');
+  if (storage.supportsDirectUpload) {
+    return res.redirect(302, await storage.getDownloadUrl(rows[0].storage_key));
+  }
+  const buffer = await storage.readObject(rows[0].storage_key);
+  res.set('Content-Type', rows[0].content_type || 'application/octet-stream');
+  return res.send(buffer);
+}));
+
 /** Viewable URL — signed for GCS, the auth-checked /api/attachments/file proxy for local. */
 router.get('/attachments/:id/url', asyncHandler(async (req, res) => {
   const { rows } = await query('SELECT storage_key FROM qc_attachments WHERE id = $1', [req.params.id]);

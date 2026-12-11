@@ -20,6 +20,7 @@ import {
 } from 'vue';
 import api from '../api';
 import { prepareImage, isProbablyImage, formatBytes } from '../imagePipeline';
+import PhotoLightbox from './PhotoLightbox.vue';
 
 const props = defineProps({ ticketId: { type: [String, Number], required: true } });
 
@@ -226,6 +227,16 @@ const statusLabel = {
   queued: 'Waiting', preparing: 'Preparing', uploading: 'Uploading',
   done: 'Uploaded', error: 'Failed',
 };
+
+// Popup gallery (PhotoLightbox.vue). Stable /view URLs, not the signed ones
+// in `urls` -- those expire after 15 min and the page often stays open longer.
+const viewing = ref(null);
+const lightboxPhotos = computed(() => attachments.value.map((a) => ({
+  key: a.id,
+  src: `/api/attachments/${a.id}/view`,
+  caption: a.caption,
+  meta: `${a.uploader_name || 'Unknown'} · ${when(a.uploaded_at)}`,
+})));
 </script>
 
 <template>
@@ -306,10 +317,10 @@ const statusLabel = {
     </div>
 
     <div v-else-if="attachments.length" class="gallery" style="margin-top: 14px">
-      <figure v-for="a in attachments" :key="a.id">
-        <a :href="urls[a.id]" target="_blank" rel="noopener">
+      <figure v-for="(a, i) in attachments" :key="a.id">
+        <button type="button" class="photo-open" title="View photo" @click="viewing = i">
           <img :src="urls[a.id]" :alt="a.caption || a.file_name" loading="lazy" />
-        </a>
+        </button>
         <figcaption>
           <input
             class="caption-input" :value="a.caption" placeholder="Add a caption…"
@@ -320,6 +331,8 @@ const statusLabel = {
         </figcaption>
       </figure>
     </div>
+
+    <PhotoLightbox v-model:index="viewing" :photos="lightboxPhotos" />
   </div>
 </template>
 
