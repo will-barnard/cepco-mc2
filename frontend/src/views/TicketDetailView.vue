@@ -46,6 +46,21 @@ const estimateRef = ref(null);
 // an open form, or an error, so this is what puts something in it for a
 // ticket that didn't get a Vendor Orders order at creation time.
 const vendorOrdersRef = ref(null);
+
+// The "+ Add …" buttons live at the bottom of the right column (shop
+// feedback, Dec 2026), but the forms they open are in their own cards in
+// the left column -- so open the form, then bring its card into view
+// rather than leaving it opening somewhere off-screen.
+async function openAndReveal(cardRef) {
+  const card = cardRef.value;
+  if (!card) return;
+  card.openForm();
+  await nextTick();
+  const el = card.$el;
+  if (el && typeof el.scrollIntoView === 'function') {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
 // "Xero contact" button by the customer's name — resolved async since the
 // link may need the org's short code (xeroLinks.js).
 const xeroUrl = ref(null);
@@ -547,11 +562,9 @@ const showProgressUpdate = computed(() => (
           v-if="shipButtonVisible" class="small"
           :disabled="shippingBusy" @click="createShippingTicket"
         >{{ shippingBusy ? 'Creating…' : 'Ship this instrument' }}</button>
-        <button class="small" @click="subTicketsRef?.openForm()">+ Add sub-ticket</button>
-        <button v-if="!isShipping && auth.isSenior" class="small" @click="estimateRef?.openForm()">
-          + Add estimate
-        </button>
-        <button class="small" @click="vendorOrdersRef?.openForm()">+ Vendor Orders</button>
+        <!-- "+ Add sub-ticket / estimate / Vendor Orders" moved to the
+             bottom of the right column (Dec 2026) -- see "Add to this
+             ticket" there. -->
         <button
           v-if="showProgressUpdate && !progressUpdate" class="small"
           :disabled="generatingUpdate" @click="generateUpdate"
@@ -1027,6 +1040,20 @@ const showProgressUpdate = computed(() => (
               <div v-if="h.note" class="small">{{ h.note }}</div>
             </li>
           </ul>
+        </div>
+
+        <!-- Moved down from the page header (shop feedback, Dec 2026). Each
+             opens its card's form in the left column and scrolls to it
+             (openAndReveal). -->
+        <div class="card">
+          <h2>Add to this ticket</h2>
+          <div class="row" style="flex-wrap: wrap; row-gap: 8px">
+            <button class="small" @click="openAndReveal(subTicketsRef)">+ Add sub-ticket</button>
+            <button v-if="!isShipping && auth.isSenior" class="small" @click="openAndReveal(estimateRef)">
+              + Add estimate
+            </button>
+            <button class="small" @click="openAndReveal(vendorOrdersRef)">+ Vendor Orders</button>
+          </div>
         </div>
       </div>
     </div>
