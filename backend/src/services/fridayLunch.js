@@ -23,12 +23,12 @@ const MAX_SUGGESTIONS = 2;
 const MAX_RANKS = POINTS_BY_RANK.length;
 const MAX_NAME_LENGTH = 80;
 const MAX_ORDER_LENGTH = 500;
-const MAX_REQUEST_LENGTH = 200;
+const MAX_COMMENT_LENGTH = 200;
 
 // Which admin moves are allowed from where. voting -> reviewing is left out
 // on purpose: going back would mean throwing away ballots already cast, and
 // a vote with a wrong list is better cancelled and restarted in the open.
-// Requests happen inside 'suggesting' (migration 098); 'requesting' is a
+// Comments happen inside 'suggesting' (migration 098); 'requesting' is a
 // retired phase with no way in.
 const TRANSITIONS = {
   suggesting: ['reviewing', 'voting', 'cancelled'],
@@ -102,9 +102,9 @@ async function roundState(roundId, user) {
   const round = roundRows[0];
   if (!round) throw notFound('Lunch round not found');
 
-  // A runoff shows the requests made during its parent round's suggestions.
-  const requestsRoundId = round.parent_round_id || round.id;
-  const [places, mine, ballot, turnout, runoff, orders, requests] = await Promise.all([
+  // A runoff shows the comments made during its parent round's suggestions.
+  const commentsRoundId = round.parent_round_id || round.id;
+  const [places, mine, ballot, turnout, runoff, orders, comments] = await Promise.all([
     query(
       `SELECT p.id, p.name, p.added_by_admin, COUNT(s.id)::int AS suggestion_count
          FROM lunch_places p
@@ -127,7 +127,7 @@ async function roundState(roundId, user) {
     ),
     query(
       `SELECT
-         (SELECT COUNT(*)::int FROM lunch_requests WHERE round_id = $1 AND request_text IS NOT NULL) AS requests,
+         (SELECT COUNT(*)::int FROM lunch_comments WHERE round_id = $1 AND comment_text IS NOT NULL) AS comments,
          (SELECT COUNT(DISTINCT suggester_id)::int FROM lunch_suggestions WHERE round_id = $1) AS suggesters,
          (SELECT COUNT(*)::int FROM lunch_ballots WHERE round_id = $1) AS voters,
          (SELECT COUNT(*)::int FROM employees WHERE active = TRUE) AS eligible`,
@@ -147,13 +147,13 @@ async function roundState(roundId, user) {
       [roundId, user.id],
     ),
     // Anonymous: text plus "is this mine", never whose (migration 097).
-    // NULL-text rows are people who answered "no requests" (migration 098):
-    // they only matter for that person's own my_request below.
+    // NULL-text rows are people who answered "no comments" (migration 098):
+    // they only matter for that person's own my_comment below.
     query(
-      `SELECT id, request_text, (employee_id = $2) AS mine
-         FROM lunch_requests WHERE round_id = $1
+      `SELECT id, comment_text, (employee_id = $2) AS mine
+         FROM lunch_comments WHERE round_id = $1
         ORDER BY created_at`,
-      [requestsRoundId, user.id],
+      [commentsRoundId, user.id],
     ),
   ]);
 
@@ -174,12 +174,12 @@ async function roundState(roundId, user) {
       orders_status: round.orders_status,
     },
     orders: round.orders_status ? orders.rows : [],
-    requests: requests.rows.filter((r) => r.request_text !== null),
-    // null = hasn't answered the request step yet; { request_text: null } =
-    // answered "no requests". Drives the page's request-then-suggest flow.
-    my_request: (() => {
-      const r = requests.rows.find((x) => x.mine);
-      return r ? { request_text: r.request_text } : null;
+    comments: comments.rows.filter((r) => r.comment_text !== null),
+    // null = hasn't answered the comment step yet; { comment_text: null } =
+    // answered "no comments". Drives the page's comment-then-suggest flow.
+    my_comment: (() => {
+      const r = comments.rows.find((x) => x.mine);
+      return r ? { comment_text: r.comment_text } : null;
     })(),
     places: places.rows.map((p) => (isAdmin ? p : { id: p.id, name: p.name })),
     my_suggestions: mine.rows,
@@ -319,43 +319,43 @@ async function setPhase({ roundId, to }) {
 }
 
 // ---------------------------------------------------------------------------
-// Requests (migrations 097-098): one anonymous request per person, made as
+// Comments (migrations 097-098): one anonymous comment per person, made as
 // the first step of the suggestions phase
 // ---------------------------------------------------------------------------
 
-/** `none: true` records "no requests", which moves the person on to
+/** `none: true` records "no comments", which moves the person on to
  * suggesting without adding anything to the list. */
-async function saveRequest({ roundId, text, none = false, user }) {
+async function saveComment({ roundId, text, none = false, user }) {
   const clean = none ? null : String(text ?? '').replace(/\s+/g, ' ').trim();
   if (!none && !clean) throw badRequest('Type your request, or choose no requests');
   if (clean && clean.length > MAX_REQUEST_LENGTH) throw badRequest(`Keep requests under ${MAX_REQUEST_LENGTH} characters`);
   await withTransaction(async (client) => {
     const round = await lockRound(client, roundId);
-    requirePhase(round, ['suggesting'], 'Requests close with suggestions');
+    requirePhase(round, ['suggesting'], 'Comments close with suggestions');
     await client.query(
-      `INSERT INTO lunch_requests (round_id, employee_id, request_text)
+      `INSERT INTO lunch_comments (round_id, employee_id, comment_text)
        VALUES ($1, $2, $3)
-       ON CONFLICT (round_id, employee_id) DO UPDATE SET request_text = EXCLUDED.request_text, updated_at = now()`,
+       ON CONFLICT (round_id, employee_id) DO UPDATE SET comment_text = EXCLUDED.comment_text, updated_at = now()`,
       [round.id, user.id, clean],
     );
   });
 }
 
-/** Removes the caller's own request (suggestions open), or -- admin, by id --
+/** Removes the caller's own comment (suggestions open), or -- admin, by id --
  * anyone's at any point (e.g. something rude), runoff voting included. */
-async function removeRequest({ roundId, requestId = null, user }) {
+async function removeComment({ roundId, commentId = null, user }) {
   await withTransaction(async (client) => {
     const round = await lockRound(client, roundId);
-    if (requestId === null) {
-      requirePhase(round, ['suggesting'], 'Requests close with suggestions');
-      await client.query('DELETE FROM lunch_requests WHERE round_id = $1 AND employee_id = $2', [round.id, user.id]);
+    if (commentId === null) {
+      requirePhase(round, ['suggesting'], 'Comments close with suggestions');
+      await client.query('DELETE FROM lunch_comments WHERE round_id = $1 AND employee_id = $2', [round.id, user.id]);
       return;
     }
-    if (user.role !== 'admin') throw conflict('Only an admin can remove someone else’s request');
+    if (user.role !== 'admin') throw conflict('Only an admin can remove someone else’s comment');
     const { rows } = await client.query(
-      'DELETE FROM lunch_requests WHERE id = $1 AND round_id = $2 RETURNING id', [requestId, round.id],
+      'DELETE FROM lunch_comments WHERE id = $1 AND round_id = $2 RETURNING id', [commentId, round.id],
     );
-    if (!rows.length) throw notFound('Request not found');
+    if (!rows.length) throw notFound('Comment not found');
   });
 }
 
@@ -721,8 +721,8 @@ module.exports = {
   history,
   openRound,
   setPhase,
-  saveRequest,
-  removeRequest,
+  saveComment,
+  removeComment,
   openOrders,
   closeOrders,
   saveOrder,

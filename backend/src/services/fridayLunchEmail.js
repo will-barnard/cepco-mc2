@@ -34,9 +34,9 @@ async function send(roundId, kind) {
     'SELECT name FROM lunch_places WHERE round_id = $1 ORDER BY lower(name)', [roundId],
   );
   // Shown in the voting and runoff emails (migration 097); a runoff's
-  // requests are its parent round's. NULL = "no requests" (migration 098).
-  const { rows: requests } = await query(
-    'SELECT request_text FROM lunch_requests WHERE round_id = $1 AND request_text IS NOT NULL ORDER BY created_at',
+  // comments are its parent round's. NULL = "no comments" (migration 098).
+  const { rows: comments } = await query(
+    'SELECT comment_text FROM lunch_comments WHERE round_id = $1 AND comment_text IS NOT NULL ORDER BY created_at',
     [round.parent_round_id || round.id],
   );
   const { rows: recipients } = await query(
@@ -44,7 +44,7 @@ async function send(roundId, kind) {
   );
 
   const { subject, html, attachments } = buildFridayLunchEmail({
-    kind, round, places, requests,
+    kind, round, places, comments,
   });
   const template = `friday_lunch_${kind}`;
 

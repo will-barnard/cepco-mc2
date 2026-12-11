@@ -43,18 +43,18 @@ function button(label) {
   </p>`;
 }
 
-function requestsBlock(requests) {
-  if (!requests || !requests.length) return '';
+function commentsBlock(comments) {
+  if (!comments || !comments.length) return '';
   return `<p style="margin:18px 0 6px;font-size:12px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:#6b7280;">
-      Requests
+      Comments
     </p>
     <ul style="margin:0;padding-left:20px;font-size:14px;color:#16181d;line-height:1.6;">
-      ${requests.map((r) => `<li>${escapeHtml(r.request_text)}</li>`).join('')}
+      ${comments.map((r) => `<li>${escapeHtml(r.comment_text)}</li>`).join('')}
     </ul>`;
 }
 
 function body({
-  kind, round, places, requests,
+  kind, round, places, comments,
 }) {
   const date = friendlyDate(round.lunch_date);
   if (kind === 'suggesting') {
@@ -62,9 +62,9 @@ function body({
       subject: `Friday Lunch: where should we go ${date}?`,
       heading: 'Friday Lunch suggestions are open',
       content: `<p style="margin:0;font-size:14px;color:#16181d;line-height:1.5;">
-          Any requests for ${escapeHtml(date)} ("no Mexican this week")? Add yours, then suggest
+          Any comments for ${escapeHtml(date)} ("no Mexican this week")? Add yours, then suggest
           up to two places. It's all anonymous.
-        </p>${button('Add requests and suggestions')}`,
+        </p>${button('Add comments and suggestions')}`,
     };
   }
   if (kind === 'voting') {
@@ -76,7 +76,7 @@ function body({
         </p>
         <ul style="margin:0;padding-left:20px;font-size:14px;color:#16181d;line-height:1.7;">
           ${places.map((p) => `<li>${escapeHtml(p.name)}</li>`).join('')}
-        </ul>${requestsBlock(requests)}${button('Cast your vote')}`,
+        </ul>${commentsBlock(comments)}${button('Cast your vote')}`,
     };
   }
   if (kind === 'orders') {
@@ -101,7 +101,7 @@ function body({
         </p>
         <ul style="margin:0;padding-left:20px;font-size:14px;color:#16181d;line-height:1.7;">
           ${places.map((p) => `<li>${escapeHtml(p.name)}</li>`).join('')}
-        </ul>${requestsBlock(requests)}${button('Vote in the runoff')}`,
+        </ul>${commentsBlock(comments)}${button('Vote in the runoff')}`,
     };
   }
 
@@ -141,10 +141,10 @@ function body({
 }
 
 function buildFridayLunchEmail({
-  kind, round, places, requests = [],
+  kind, round, places, comments = [],
 }) {
   const { subject, heading, content } = body({
-    kind, round, places, requests,
+    kind, round, places, comments,
   });
   const html = `
 <div style="background:#f4f4f5;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">

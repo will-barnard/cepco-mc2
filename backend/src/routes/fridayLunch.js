@@ -62,19 +62,19 @@ router.delete('/rounds/:id/ballot', asyncHandler(async (req, res) => {
   res.json(await lunch.roundState(roundId, req.user));
 }));
 
-// Requests (migrations 097-098) -- one anonymous request each, the first
-// step of suggesting. body: { text } or { none: true } for "no requests".
-router.put('/rounds/:id/request', asyncHandler(async (req, res) => {
+// Comments (migrations 097-098) -- one anonymous comment each, the first
+// step of suggesting. body: { text } or { none: true } for "no comments".
+router.put('/rounds/:id/comment', asyncHandler(async (req, res) => {
   const roundId = id(req.params.id);
-  await lunch.saveRequest({
+  await lunch.saveComment({
     roundId, text: req.body?.text, none: req.body?.none === true, user: req.user,
   });
   res.json(await lunch.roundState(roundId, req.user));
 }));
 
-router.delete('/rounds/:id/request', asyncHandler(async (req, res) => {
+router.delete('/rounds/:id/comment', asyncHandler(async (req, res) => {
   const roundId = id(req.params.id);
-  await lunch.removeRequest({ roundId, user: req.user });
+  await lunch.removeComment({ roundId, user: req.user });
   res.json(await lunch.roundState(roundId, req.user));
 }));
 
@@ -105,10 +105,10 @@ router.post('/rounds/:id/orders/close', requireAdmin, asyncHandler(async (req, r
   res.json(await lunch.roundState(roundId, req.user));
 }));
 
-// Admin moderation: remove anyone's request (round id = the round it was made in).
-router.delete('/rounds/:id/requests/:requestId', requireAdmin, asyncHandler(async (req, res) => {
+// Admin moderation: remove anyone's comment (round id = the round it was made in).
+router.delete('/rounds/:id/comments/:commentId', requireAdmin, asyncHandler(async (req, res) => {
   const roundId = id(req.params.id);
-  await lunch.removeRequest({ roundId, requestId: id(req.params.requestId, 'request id'), user: req.user });
+  await lunch.removeComment({ roundId, commentId: id(req.params.commentId, 'comment id'), user: req.user });
   res.json(await lunch.roundState(roundId, req.user));
 }));
 

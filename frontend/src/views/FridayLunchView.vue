@@ -14,7 +14,7 @@ import api from '../api';
 import { useAuth } from '../stores';
 import LunchResults from '../components/LunchResults.vue';
 import LunchOrders from '../components/LunchOrders.vue';
-import LunchRequests from '../components/LunchRequests.vue';
+import LunchComments from '../components/LunchComments.vue';
 
 const auth = useAuth();
 
@@ -77,13 +77,13 @@ async function act(fn, { confirmText } = {}) {
   }
 }
 
-// --- request step (first thing in suggestions; migration 098) -----------
-// Shown until the person has answered (a request or "no requests"), or
+// --- comment step (first thing in suggestions; migration 098) -----------
+// Shown until the person has answered (a comment or "no comments"), or
 // when they choose to change it.
-const editingRequest = ref(false);
-const inRequestStep = computed(() => !state.value?.my_request || editingRequest.value);
+const editingComment = ref(false);
+const inCommentStep = computed(() => !state.value?.my_comment || editingComment.value);
 
-// Live refresh while suggestions/review are on, so new requests and places
+// Live refresh while suggestions/review are on, so new comments and places
 // show up without reloading. Every 10s, skipped while the tab is hidden or
 // a write is in flight (that write's response refreshes anyway). Typed
 // drafts live in their own refs, so a refresh never clobbers them.
@@ -149,14 +149,14 @@ watch(() => state.value?.upcoming_friday, (d) => { if (d && !startDate.value) st
 
 const startRound = () => act(
   () => api.post('/lunch/rounds', { lunch_date: startDate.value || undefined }),
-  { confirmText: `Open Friday Lunch requests and suggestions for ${friendlyDate(startDate.value)}? Everyone gets an email.` },
+  { confirmText: `Open Friday Lunch comments and suggestions for ${friendlyDate(startDate.value)}? Everyone gets an email.` },
 );
 
 function setPhase(to) {
   const t = turnout.value;
   const prompts = {
     reviewing: 'Close suggestions so you can tidy the list? You can reopen them.',
-    suggesting: 'Reopen requests and suggestions?',
+    suggesting: 'Reopen comments and suggestions?',
     voting: places.value.length === 1
       ? `Only ${places.value[0].name} is on the list, so it wins without a vote. Continue? Everyone gets an email.`
       : `Open voting on these ${places.value.length} places? The list locks, and everyone gets an email.`,
@@ -335,19 +335,19 @@ onMounted(() => { load(); loadHistory(); });
             </span>
           </div>
 
-          <!-- suggesting: request step first, then suggestions (migration 098) -->
-          <LunchRequests
-            v-if="phase === 'suggesting' && inRequestStep" :state="state" step
-            @update="state = $event" @done="editingRequest = false"
+          <!-- suggesting: comment step first, then suggestions (migration 098) -->
+          <LunchComments
+            v-if="phase === 'suggesting' && inCommentStep" :state="state" step
+            @update="state = $event" @done="editingComment = false"
           />
           <template v-else-if="phase === 'suggesting'">
             <div class="row" style="margin-bottom: 4px">
               <span class="muted small">
-                Your request: {{ state.my_request?.request_text ? `“${state.my_request.request_text}”` : 'none' }}
+                Your comment: {{ state.my_comment?.comment_text ? `“${state.my_comment.comment_text}”` : 'none' }}
               </span>
-              <button class="link small" type="button" @click="editingRequest = true">Change</button>
+              <button class="link small" type="button" @click="editingComment = true">Change</button>
             </div>
-            <LunchRequests :state="state" @update="state = $event" />
+            <LunchComments :state="state" @update="state = $event" />
             <div class="lunch-section">
               <h3>Your suggestions</h3>
               <div v-if="!state.my_suggestions.length" class="muted small" style="margin-bottom: 10px">
@@ -391,7 +391,7 @@ onMounted(() => { load(); loadHistory(); });
             <div class="row" style="margin-bottom: 16px">
               <span v-for="p in places" :key="p.id" class="tag lunch-chip">{{ p.name }}</span>
             </div>
-            <LunchRequests :state="state" @update="state = $event" />
+            <LunchComments :state="state" @update="state = $event" />
           </template>
 
           <!-- voting -->
@@ -404,7 +404,7 @@ onMounted(() => { load(); loadHistory(); });
               and the most points wins. Tap a ranked place again to take it off.
               You can change your vote until voting closes.
             </p>
-            <LunchRequests :state="state" @update="state = $event" />
+            <LunchComments :state="state" @update="state = $event" />
             <div class="lunch-ballot">
               <button
                 v-for="p in places" :key="p.id" type="button"
