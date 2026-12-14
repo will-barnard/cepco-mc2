@@ -57,6 +57,7 @@ const ownership = require('../services/ownership');
 const payouts = require('../services/consignmentPayouts');
 const { createZipWriter } = require('../services/zipStream');
 const { parseProductId, handoverStockTickets } = require('../services/restorationIntake');
+const saleTickets = require('../services/saleTickets');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -1030,24 +1031,25 @@ router.patch('/:id', asyncHandler(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------------------
-// Sell (migration 087): the piece becomes the buyer's instrument -- with a
-// customer record, it's on their page from now on; without one, it's held
-// under the buyer's name until someone links the record (from the piece's
-// ownership history). The sale itself lives on the closed shop/consignment
-// period; undo is POST /instruments/:id/undo-sale.
+// Sell (migration 087): the piece becomes the buyer's instrument and is on
+// their customer page from now on. The buyer's customer record is required:
+// every sale leaves the buyer with a ticket for the piece's work
+// (services/saleTickets.js), and that ticket needs a customer on it. The
+// sale itself lives on the closed shop/consignment period; undo is
+// POST /instruments/:id/undo-sale.
 // ---------------------------------------------------------------------------
 router.post('/:id/sell', asyncHandler(async (req, res) => {
   const b = req.body || {};
   const soldOn = (b.sold_at ? dateOrNull('sold_at')(b.sold_at) : null) || new Date().toISOString().slice(0, 10);
   const price = money('sold_price')(b.sold_price ?? null);
   const buyerId = intOrNull('sold_to_customer_id')(b.sold_to_customer_id ?? null);
-  let buyerName = text(200)(b.sold_to_name);
-  if (buyerId) {
-    const { rows } = await query('SELECT name FROM customers WHERE id = $1', [buyerId]);
-    if (!rows[0]) throw badRequest("That buyer isn't a customer record");
-    buyerName = buyerName || rows[0].name;
-  }
-  if (!buyerId && !buyerName) throw badRequest('Who bought it? Link their customer record or type a name');
+  if (!buyerId) throw badRequest("Who bought it? Pick their customer record, or add them as a new customer");
+  const { rows: [buyer] } = await query('SELECT name FROM customers WHERE id = $1', [buyerId]);
+  if (!buyer) throw badRequest("That buyer isn't a customer record");
+  const buyerName = buyer.name;
+  // The buyer's ticket: category settled up front (reads settings through
+  // the pool), opened inside the transaction below.
+  const ticketFields = await saleTickets.prepare(b.ticket_category || null);
 
   const id = await withTransaction(async (client) => {
     const { rows: [old] } = await client.query('SELECT * FROM instruments WHERE id = $1 FOR UPDATE', [req.params.id]);
@@ -1075,6 +1077,12 @@ router.post('/:id/sell', asyncHandler(async (req, res) => {
       customerName: buyerName,
       consignorId: old.ownership === 'consignment' ? old.customer_id : null,
       reason: `Sold to ${buyerName}`,
+    });
+    // Every sold piece needs some work: if the buyer didn't just take over a
+    // restoration ticket, open one for them (same transaction -- no sale
+    // without its ticket).
+    await saleTickets.openForSale(client, {
+      instrumentId: old.id, buyerId, buyerName, soldOn, price, resolved: ticketFields, userId: req.user.id,
     });
     return old.id;
   });

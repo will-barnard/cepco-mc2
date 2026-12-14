@@ -986,6 +986,8 @@ module.exports = {
   effectiveReviewers,
   reviewerIds,
   categoryChoices,
+  resolveChoice,
+  resolvedFields,
   handoverStockTickets,
   parseProductId,
   // exported for tests
