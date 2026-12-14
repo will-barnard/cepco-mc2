@@ -25,6 +25,7 @@ const { query } = require('../db');
 const config = require('../config');
 const shopify = require('../shopify');
 const { badRequest } = require('../middleware/errors');
+const catalog = require('./instrumentCatalog');
 
 const STALE_MS = 5 * 60 * 1000;
 const GALLERY_WIDTH = 600;     // what the migrated posts use; the lightbox swaps in 1800
@@ -365,11 +366,14 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * already uses, so a suggestion never invents a new category.
  */
 async function suggestTagsForInstrument(instrumentId) {
+  // Mark isn't a column of its own (migration 089): it's the piece's
+  // override over its catalog model's, read the same way as everywhere else.
   const { rows: [inst] } = await query(
-    `SELECT i.family, i.model, i.mark, i.year, i.ownership, i.sale_status,
+    `SELECT i.family, i.model, i.year, i.ownership, i.sale_status, mf.chain AS model_chain,
+            (COALESCE(mf.attrs, '{}'::jsonb) || i.attr_overrides)->>'mark' AS mark,
             EXISTS (SELECT 1 FROM tickets t WHERE t.instrument_id = i.id
                      AND (t.category_key = 'custom_shop' OR t.subcategory_key = 'custom_shop')) AS custom_shop
-       FROM instruments i WHERE i.id = $1`,
+       FROM instruments i ${catalog.FACTS_JOIN} WHERE i.id = $1`,
     [instrumentId],
   );
   if (!inst) return [];
@@ -380,7 +384,7 @@ async function suggestTagsForInstrument(instrumentId) {
 
   if (FAMILY_TAGS[inst.family]) add(FAMILY_TAGS[inst.family]);
   if (inst.mark && MARK_TAGS[inst.mark]) add(MARK_TAGS[inst.mark]);
-  const text = ` ${inst.model || ''} `;
+  const text = ` ${inst.model || ''} ${inst.model_chain || ''} `;
   for (const tag of known.values()) {
     if (tag.length < 3) continue;
     if (new RegExp(`(^|[^\\w])${escapeRe(tag)}([^\\w]|$)`, 'i').test(text)) want.push(tag);
