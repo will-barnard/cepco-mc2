@@ -19,6 +19,7 @@ import { useAuth } from '../stores';
 import { prepareImage, isProbablyImage } from '../imagePipeline';
 import BlogTagPicker from '../components/BlogTagPicker.vue';
 import BlogInstrumentPhotos from '../components/BlogInstrumentPhotos.vue';
+import BlogCopyEditor from '../components/BlogCopyEditor.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -441,12 +442,12 @@ onBeforeUnmount(() => {
           </label>
         </div>
         <div class="field" style="margin-top: 10px">
-          <textarea
-            v-model="form.body_text" rows="9"
+          <BlogCopyEditor
+            v-model="form.body_text" :rows="9"
             placeholder="Leave blank to publish the photos now and write this later."
           />
           <p class="muted small" style="margin: 4px 0 0">
-            Blank line = new paragraph · **bold** · [link text](https://…) · email addresses become links.
+            Blank line = new paragraph. Web addresses and emails become links on their own.
             Shows above the photos.
           </p>
         </div>

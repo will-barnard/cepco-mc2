@@ -72,20 +72,65 @@ function userErrors(payload, field = 'userErrors') {
 // Copy -> HTML
 //
 // The editor is plain text: a blank line starts a new paragraph, a single
-// line break stays a line break, **bold**, [link text](https://...), and a
-// bare email address becomes a mailto link. Everything is escaped first, so
-// nothing typed can inject markup into the storefront.
+// line break stays a line break, and **bold**. Links, any of:
+//   [link text](https://...)   the editor's Link button writes this; the
+//                              address can also be site-relative
+//                              (/products/...) or skip the https://
+//   https://... / www....      a bare address becomes a link to itself
+//   name@example.com           a bare email becomes a mailto link
+// Everything is escaped first, so nothing typed can inject markup into the
+// storefront.
 // ---------------------------------------------------------------------------
 
+/** A typed address as an href, or null if it isn't one we'll link. */
+function normalizeHref(raw) {
+  const u = String(raw || '').trim();
+  if (/^(https?:\/\/|mailto:)\S+$/i.test(u)) return u;
+  if (/^\/[^\s/]\S*$/.test(u)) return u;                       // /products/... on the site
+  if (/^www\.\S+\.\S+$/i.test(u) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(u)) return `https://${u}`;
+  if (/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(u)) return `mailto:${u}`;
+  return null;
+}
+
+/** Trailing punctuation belongs to the sentence, not the address. */
+function trimUrl(url) {
+  let u = url;
+  for (;;) {
+    const last = u.slice(-1);
+    if (/[.,!?;:'"]/.test(last)) { u = u.slice(0, -1); continue; }
+    if (last === ')' && (u.match(/\(/g) || []).length < (u.match(/\)/g) || []).length) { u = u.slice(0, -1); continue; }
+    return u;
+  }
+}
+
+const bold = (s) => s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+
 function inlineHtml(text) {
-  let s = escapeHtml(text);
-  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g,
-    (m, label, url) => `<a href="${url}">${label}</a>`);
-  // Bare emails not already inside a link.
-  s = s.replace(/(^|[\s(>])([\w.+-]+@[\w-]+(?:\.[\w-]+)+)(?![^<]*<\/a>)/g,
-    (m, pre, email) => `${pre}<a href="mailto:${email}">${email}</a>`);
-  return s;
+  // Links are swapped for placeholders while the rest is worked on, so a
+  // link's address never gets linked (or bolded) a second time.
+  const held = [];
+  const hold = (html) => `\u0000${held.push(html) - 1}\u0000`;
+
+  let s = String(text ?? '');
+  // [label](address) -- read before escaping so the address is intact.
+  s = s.replace(/\[([^\]\n]+)\]\(\s*([^)\s]+)\s*\)/g, (m, label, addr) => {
+    const href = normalizeHref(addr);
+    return href ? hold(`<a href="${escapeHtml(href)}">${bold(escapeHtml(label))}</a>`) : m;
+  });
+  // Bare addresses.
+  s = s.replace(/\b(?:https?:\/\/|www\.)[^\s<>\u0000]+/gi, (m) => {
+    const url = trimUrl(m);
+    const rest = m.slice(url.length);
+    return hold(`<a href="${escapeHtml(normalizeHref(url) || url)}">${escapeHtml(url)}</a>`) + rest;
+  });
+  // Bare emails.
+  s = s.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (m) => {
+    const email = trimUrl(m);
+    return hold(`<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>`) + m.slice(email.length);
+  });
+
+  s = bold(escapeHtml(s));
+  return s.replace(/\u0000(\d+)\u0000/g, (m, i) => held[Number(i)]);
 }
 
 function textToHtml(text) {
