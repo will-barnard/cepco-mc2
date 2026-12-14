@@ -340,7 +340,7 @@ const ARTICLE_RESULT = `article { ${ARTICLE_FIELDS} } userErrors { field message
 /**
  * Create or update the post's Shopify article and return it. A managed post
  * sends its rebuilt body, summary, author and featured image; a migrated one
- * only what MC2 edits (title, tags, visibility). Touches no MC2 rows -- the
+ * only what MC2 edits (title, tags, visibility, date). Touches no MC2 rows -- the
  * caller saves once Shopify has taken the change, so a rejected save leaves
  * MC2 as it was.
  */
@@ -357,6 +357,9 @@ async function pushToShopify(post, photos = []) {
     if (image) input.image = image;
     if (post.author_name) input.author = { name: post.author_name };
   }
+  // Past-dating: post.publish_date is only set when someone picked a date
+  // (a draft published "as of" an earlier day, or a live post re-dated).
+  if (post.publish_date) input.publishDate = post.publish_date;
 
   if (post.shopify_article_id) {
     const data = await shopify.graphql(

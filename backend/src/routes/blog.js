@@ -23,6 +23,9 @@
  * Publishing creates the article. Once published, a post can be hidden
  * from the site (is_published false) but doesn't go back to being a draft.
  *
+ * Past-dating: { publish_date } (a past time) on Publish, or on a post that's
+ * already on the site, sets the date the blog shows and sorts it by.
+ *
  * Scheduling (migration 107): a draft with { scheduled_for } is published by
  * services/blogScheduler.js at that time; { scheduled_for: null } cancels.
  * It has to be publishable when it's scheduled (title + photos or copy), so
@@ -128,6 +131,19 @@ async function savePhotos(client, postId, photos) {
 }
 
 const { DRAFT_TITLE, assertPublishable } = blog;
+
+/**
+ * A past date for a post (past-dating): a real time, not in the future --
+ * a future date is what Schedule is for. Returns ISO or null.
+ */
+function pastDate(v) {
+  if (v === null || v === '' || v === undefined) return null;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) throw badRequest('That date doesn’t look right');
+  if (d.getTime() > Date.now() + 60 * 1000) throw badRequest('Pick a date in the past — use Schedule for a future one');
+  if (d.getFullYear() < 1990) throw badRequest('That date is too far back');
+  return d.toISOString();
+}
 
 /** A schedule time from the form: a real time, at least a minute out. */
 function scheduleTime(v) {
@@ -303,7 +319,8 @@ router.post('/posts', asyncHandler(async (req, res) => {
   let cols = { ...post, shopify_article_id: null, handle: null, published_at: null, featured_image_url: null, shopify_updated_at: null };
   if (!draft) {
     assertPublishable(post, photos);
-    cols = { ...post, ...blog.articleColumns(await blog.pushToShopify(post, photos)) };
+    const publishDate = pastDate(b.publish_date);
+    cols = { ...post, ...blog.articleColumns(await blog.pushToShopify({ ...post, publish_date: publishDate }, photos)) };
   }
   const id = await withTransaction(async (client) => {
     const { rows: [row] } = await client.query(
@@ -360,11 +377,19 @@ router.patch('/posts/:id(\\d+)', asyncHandler(async (req, res) => {
     if (b.needs_copy !== undefined) next.needs_copy = !!b.needs_copy;
   }
 
+  // Past-dating: on a post that's live, or on a draft as it's published.
+  if (b.publish_date !== undefined && b.publish_date !== null && b.publish_date !== '') {
+    if (isDraft && !publishing) throw badRequest('Publish it to set its date (or schedule it for later)');
+    next.publish_date = pastDate(b.publish_date);
+    if (!isDraft && !next.is_published) throw badRequest('Make the post visible on the site to change its date');
+  }
+
   // Shopify only needs to hear about what it shows.
   const shopifyChanged = ['title', 'is_published', 'body_text', 'video_url', 'closing_line', 'summary', 'author_name']
     .some((k) => next[k] !== old[k])
     || JSON.stringify(next.tags) !== JSON.stringify(old.tags)
-    || (old.managed && b.photos !== undefined);
+    || (old.managed && b.photos !== undefined)
+    || !!next.publish_date;
   // Scheduling a draft (or cancelling its schedule).
   if (b.scheduled_for !== undefined) {
     if (!isDraft) throw badRequest('This post is already on the site');

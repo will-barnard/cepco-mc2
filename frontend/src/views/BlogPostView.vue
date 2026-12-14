@@ -84,7 +84,30 @@ const fmtWhen = (d) => new Date(d).toLocaleString([], {
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const minSchedule = computed(() => toLocalInput(new Date(Date.now() + 5 * 60 * 1000)));
+// Past-dating: publish a draft as of an earlier day, or re-date a live post.
+// Date only; the time of day is kept from the post's current date (or noon),
+// so the day never slips across midnight.
+const dateOpen = ref(false);
+const dateValue = ref('');
+const todayInput = computed(() => toLocalInput(new Date()).slice(0, 10));
+function openDate() {
+  const base = post.value?.published_at && !post.value.is_draft ? new Date(post.value.published_at) : new Date();
+  dateValue.value = toLocalInput(base).slice(0, 10);
+  scheduleOpen.value = false;
+  dateOpen.value = true;
+}
+function pickedDateIso() {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue.value)) return null;
+  const [y, m, d] = dateValue.value.split('-').map(Number);
+  const base = post.value?.published_at && !post.value.is_draft ? new Date(post.value.published_at) : null;
+  const when = new Date(y, m - 1, d, base ? base.getHours() : 12, base ? base.getMinutes() : 0);
+  // Today at noon may still be in the future this morning: cap it at now.
+  return (when > new Date() ? new Date() : when).toISOString();
+}
+const fmtDay = (iso) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+
 function openSchedule() {
+  dateOpen.value = false;
   // Default: the existing time, else tomorrow at 9.
   let d;
   if (scheduledFor.value) d = new Date(scheduledFor.value);
@@ -309,10 +332,10 @@ function photoPayload() {
  *       'unschedule' save the draft and cancel its schedule
  *       'save'       an already-published post
  */
-async function save(mode = 'save') {
+async function save(mode = 'save', { publishDate = null } = {}) {
   const needsPublishable = mode === 'publish' || mode === 'schedule';
   if (needsPublishable ? !canPublish.value : !canSave.value) return;
-  let extra = {};
+  let extra = publishDate ? { publish_date: publishDate } : {};
   if (mode === 'schedule') {
     const when = new Date(scheduleAt.value);
     if (!scheduleAt.value || Number.isNaN(when.getTime())) { error.value = 'Pick a date and time'; return; }
@@ -320,6 +343,7 @@ async function save(mode = 'save') {
   } else if (mode === 'unschedule') {
     extra = { scheduled_for: null };
   }
+  if (publishDate === '') { error.value = 'Pick a date'; return; }
   saving.value = true;
   error.value = '';
   notice.value = '';
@@ -336,7 +360,7 @@ async function save(mode = 'save') {
       });
     } else {
       saved = await api.patch(`/blog/posts/${post.value.id}`, {
-        title: f.title, tags: f.tags, is_published: f.is_published, instrument_id: f.instrument_id,
+        title: f.title, tags: f.tags, is_published: f.is_published, instrument_id: f.instrument_id, ...extra,
       });
     }
     const wasNew = isNew.value;
@@ -346,7 +370,10 @@ async function save(mode = 'save') {
     tagOptions.value = await api.get('/blog/tags').catch(() => tagOptions.value);
     if (wasNew) await router.replace(`/blog/${saved.id}`);
     scheduleOpen.value = false;
-    if (mode === 'schedule') notice.value = `Scheduled — it goes on the site ${fmtWhen(saved.scheduled_for)}.`;
+    dateOpen.value = false;
+    if (publishDate && mode === 'publish') notice.value = `Published, dated ${fmtDay(saved.published_at)}.`;
+    else if (publishDate) notice.value = `Date changed to ${fmtDay(saved.published_at)}.`;
+    else if (mode === 'schedule') notice.value = `Scheduled — it goes on the site ${fmtWhen(saved.scheduled_for)}.`;
     else if (mode === 'unschedule') notice.value = 'Schedule cancelled — it’s just a draft again.';
     else if (saved.is_draft && saved.scheduled_for) notice.value = `Saved — still going out ${fmtWhen(saved.scheduled_for)}.`;
     else if (saved.is_draft) notice.value = 'Draft saved — only in MC2 until you publish it.';
@@ -409,7 +436,10 @@ onBeforeUnmount(() => {
           <span v-if="post.needs_copy" class="pill amber" style="margin-right: 6px">Needs copy</span>
           <span v-if="!post.is_draft && !post.is_published" class="pill slate" style="margin-right: 6px">Hidden</span>
           <template v-if="post.is_draft">Only in MC2 · last saved {{ new Date(post.updated_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) }}</template>
-          <template v-if="post.published_at && post.is_published">Published {{ new Date(post.published_at).toLocaleDateString() }}</template>
+          <template v-if="post.published_at && post.is_published">
+            Published {{ new Date(post.published_at).toLocaleDateString() }}
+            <button type="button" class="link small" style="margin-left: 4px" @click="openDate">Change date</button>
+          </template>
           <template v-if="post.url && post.is_published"> · <a :href="post.url" target="_blank" rel="noopener">View on site ↗</a></template>
           <template v-if="post.admin_url"> · <a :href="post.admin_url" target="_blank" rel="noopener">Shopify admin ↗</a></template>
         </div>
@@ -569,6 +599,19 @@ onBeforeUnmount(() => {
         <button type="button" class="small" @click="scheduleOpen = false">Cancel</button>
         <span class="muted small">Shop time ({{ Intl.DateTimeFormat().resolvedOptions().timeZone }}). Saves the draft too.</span>
       </div>
+      <div v-if="dateOpen" class="card schedule-card">
+        <label style="margin: 0">{{ isDraft ? 'Publish dated' : 'Post date' }}</label>
+        <input v-model="dateValue" type="date" :max="todayInput" />
+        <button
+          type="button" class="primary small" :disabled="isDraft ? !canPublish : !canSave"
+          @click="save(isDraft ? 'publish' : 'save', { publishDate: pickedDateIso() || '' })"
+        >{{ isDraft ? 'Publish with this date' : 'Save date' }}</button>
+        <button type="button" class="small" @click="dateOpen = false">Cancel</button>
+        <span class="muted small">
+          The blog shows this date and lists the post in date order<template v-if="!isDraft">, so it moves to that spot</template>.
+          {{ isDraft ? 'Saves the draft too.' : 'Saves any other changes too.' }}
+        </span>
+      </div>
       <div v-if="error" class="alert" style="margin-bottom: 10px">{{ error }}</div>
       <div v-if="notice" class="alert ok" style="margin-bottom: 10px">{{ notice }}</div>
 
@@ -576,6 +619,7 @@ onBeforeUnmount(() => {
         <template v-if="isDraft">
           <button class="primary" :disabled="!canPublish" @click="save('publish')">{{ saving ? 'Saving…' : (scheduledFor ? 'Publish now' : 'Publish') }}</button>
           <button v-if="!scheduledFor" :disabled="!canPublish" @click="openSchedule">Schedule…</button>
+          <button v-if="!scheduledFor" :disabled="!canPublish" title="Publish it with an earlier date" @click="openDate">Past-date…</button>
           <button :disabled="!canSaveDraft" @click="save('draft')">{{ scheduledFor ? 'Save' : 'Save draft' }}</button>
         </template>
         <button v-else class="primary" :disabled="!canSave" @click="save('save')">{{ saving ? 'Saving…' : 'Save' }}</button>
