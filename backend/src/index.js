@@ -12,6 +12,7 @@ const { seed } = require('./scripts/seed');
 const ceppyScheduler = require('./services/ceppyScheduler');
 const recurringTickets = require('./services/recurringTickets');
 const xeroScheduler = require('./services/xeroScheduler');
+const blogScheduler = require('./services/blogScheduler');
 const shopifyOrders = require('./services/shopifyOrders');
 
 const app = express();
@@ -94,6 +95,8 @@ async function start() {
   ceppyScheduler.start();
   recurringTickets.start();
   xeroScheduler.start();
+  // Scheduled blog drafts go on the site at their time (migration 107).
+  blogScheduler.start();
   // Retries for Shopify order steps that failed, runs a restart cut off,
   // and Xero notes waiting on a customer link (services/shopifyOrders.js).
   shopifyOrders.start();

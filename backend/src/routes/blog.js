@@ -11,9 +11,22 @@
  *   GET    /posts/:id               one post, its photos, its instrument
  *   POST   /uploads                 one dropped photo -> Shopify Files
  *   POST   /uploads/from-mc2        an MC2 instrument/ticket photo -> Shopify Files
- *   POST   /posts                   new post (photos already uploaded)
+ *   POST   /posts                   new post (photos already uploaded);
+ *                                   { draft: true } keeps it in MC2 only
  *   PATCH  /posts/:id               edit; a migrated post only title/tags/
- *                                   visibility/instrument
+ *                                   visibility/instrument; { publish: true }
+ *                                   puts a draft on the site
+ *
+ * Drafts: a post made in MC2 with no Shopify article yet. Saving one never
+ * touches Shopify (its photos are already in Shopify Files, but nothing
+ * shows anywhere), so a half-done post can sit for as long as it needs.
+ * Publishing creates the article. Once published, a post can be hidden
+ * from the site (is_published false) but doesn't go back to being a draft.
+ *
+ * Scheduling (migration 107): a draft with { scheduled_for } is published by
+ * services/blogScheduler.js at that time; { scheduled_for: null } cancels.
+ * It has to be publishable when it's scheduled (title + photos or copy), so
+ * a problem shows up now rather than at 9am on the 1st.
  *   DELETE /posts/:id               delete a post made in MC2
  *   GET    /instruments/:id/photos  an instrument's photos + suggested tags
  *
@@ -67,7 +80,10 @@ async function postDetail(id) {
   // Shopify admin's editor for the post (the old site's posts are edited there).
   const numeric = post.shopify_article_id ? post.shopify_article_id.split('/').pop() : null;
   const adminUrl = numeric && config.shopify.shopDomain ? `https://${config.shopify.shopDomain}/admin/articles/${numeric}` : null;
-  return { ...post, photos, instrument, url: await blog.storefrontUrl(post.handle), admin_url: adminUrl };
+  return {
+    ...post, is_draft: !post.shopify_article_id, photos, instrument,
+    url: await blog.storefrontUrl(post.handle), admin_url: adminUrl,
+  };
 }
 
 async function assertInstrument(id) {
@@ -111,6 +127,18 @@ async function savePhotos(client, postId, photos) {
   }
 }
 
+const { DRAFT_TITLE, assertPublishable } = blog;
+
+/** A schedule time from the form: a real time, at least a minute out. */
+function scheduleTime(v) {
+  if (v === null || v === '' || v === undefined) return null;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) throw badRequest('That schedule time doesn’t look right');
+  if (d.getTime() < Date.now() + 60 * 1000) throw badRequest('Pick a time in the future (or just publish it now)');
+  if (d.getTime() > Date.now() + 366 * 24 * 3600 * 1000) throw badRequest('Schedule it within the next year');
+  return d.toISOString();
+}
+
 // ---------------------------------------------------------------------------
 // List / sync / tags
 // ---------------------------------------------------------------------------
@@ -122,10 +150,13 @@ router.get('/posts', asyncHandler(async (req, res) => {
   const { rows } = await query(
     `SELECT p.id, p.title, p.handle, p.tags, p.author_name, p.is_published, p.published_at,
             p.featured_image_url, p.managed, p.needs_copy, p.instrument_id, p.updated_at,
+            (p.shopify_article_id IS NULL) AS is_draft, p.scheduled_for, p.schedule_error,
             i.nickname AS instrument_nickname, i.model AS instrument_model, i.year AS instrument_year,
             (SELECT count(*)::int FROM blog_post_photos ph WHERE ph.post_id = p.id) AS photo_count
        FROM blog_posts p LEFT JOIN instruments i ON i.id = p.instrument_id
-      ORDER BY p.is_published, p.published_at DESC NULLS FIRST, p.id DESC`,
+      ORDER BY (p.shopify_article_id IS NULL) DESC, p.is_published,
+               CASE WHEN p.shopify_article_id IS NULL THEN p.updated_at END DESC,
+               p.published_at DESC NULLS FIRST, p.id DESC`,
   );
   const state = await blog.syncState();
   res.json({
@@ -245,16 +276,17 @@ router.get('/instruments/:id(\\d+)/photos', asyncHandler(async (req, res) => {
 
 router.post('/posts', asyncHandler(async (req, res) => {
   const b = req.body || {};
-  const title = text(b.title, 255);
+  const draft = b.draft === true;
+  // A draft can be saved with just about nothing in it.
+  const title = text(b.title, 255) || (draft ? DRAFT_TITLE : null);
   if (!title) throw badRequest('Give the post a title');
   const photos = cleanPhotos(b.photos || [], title);
   const bodyText = text(b.body_text, 50000);
-  if (!photos.length && !bodyText) throw badRequest('Add some photos (or some copy)');
   const post = {
     title,
     tags: blog.cleanTags(b.tags),
     author_name: text(b.author_name, 120) || req.user.name,
-    is_published: b.is_published !== false,
+    is_published: !draft && b.is_published !== false,
     managed: true,
     body_text: bodyText,
     video_url: text(b.video_url, 500),
@@ -266,17 +298,24 @@ router.post('/posts', asyncHandler(async (req, res) => {
   };
   if (post.video_url && !blog.youtubeId(post.video_url)) throw badRequest('That doesn’t look like a YouTube link');
 
-  const article = await blog.pushToShopify(post, photos);
-  const cols = { ...post, ...blog.articleColumns(article) };
+  const scheduledFor = draft ? scheduleTime(b.scheduled_for) : null;
+  if (scheduledFor) assertPublishable(post, photos);
+  let cols = { ...post, shopify_article_id: null, handle: null, published_at: null, featured_image_url: null, shopify_updated_at: null };
+  if (!draft) {
+    assertPublishable(post, photos);
+    cols = { ...post, ...blog.articleColumns(await blog.pushToShopify(post, photos)) };
+  }
   const id = await withTransaction(async (client) => {
     const { rows: [row] } = await client.query(
       `INSERT INTO blog_posts (shopify_article_id, title, handle, tags, author_name, is_published, published_at,
                                featured_image_url, managed, body_text, video_url, closing_line, summary,
-                               needs_copy, instrument_id, created_by, shopify_updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+                               needs_copy, instrument_id, created_by, shopify_updated_at,
+                               scheduled_for, scheduled_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
       [cols.shopify_article_id, cols.title, cols.handle, cols.tags, cols.author_name, cols.is_published,
         cols.published_at, cols.featured_image_url, cols.body_text, cols.video_url, cols.closing_line,
-        cols.summary, cols.needs_copy, cols.instrument_id, req.user.id, cols.shopify_updated_at],
+        cols.summary, cols.needs_copy, cols.instrument_id, req.user.id, cols.shopify_updated_at,
+        scheduledFor, scheduledFor ? req.user.id : null],
     );
     await savePhotos(client, row.id, photos);
     return row.id;
@@ -289,8 +328,13 @@ router.patch('/posts/:id(\\d+)', asyncHandler(async (req, res) => {
   const old = await loadPost(req.params.id);
   const next = { ...old };
 
+  const isDraft = !old.shopify_article_id;
+  if (isDraft && old.schedule_error === 'Publishing…') {
+    throw badRequest('This post is going on the site right now (its schedule) — reload in a moment');
+  }
+  const publishing = isDraft && b.publish === true;
   if (b.title !== undefined) {
-    next.title = text(b.title, 255);
+    next.title = text(b.title, 255) || (isDraft ? DRAFT_TITLE : null);
     if (!next.title) throw badRequest('A post needs a title');
   }
   if (b.tags !== undefined) next.tags = blog.cleanTags(b.tags);
@@ -321,20 +365,47 @@ router.patch('/posts/:id(\\d+)', asyncHandler(async (req, res) => {
     .some((k) => next[k] !== old[k])
     || JSON.stringify(next.tags) !== JSON.stringify(old.tags)
     || (old.managed && b.photos !== undefined);
-  if (shopifyChanged && old.shopify_article_id) {
+  // Scheduling a draft (or cancelling its schedule).
+  if (b.scheduled_for !== undefined) {
+    if (!isDraft) throw badRequest('This post is already on the site');
+    next.scheduled_for = publishing ? null : scheduleTime(b.scheduled_for);
+    if (next.scheduled_for) {
+      next.scheduled_by = req.user.id;
+      next.schedule_error = null;
+    }
+  }
+  // A scheduled draft has to stay publishable as it's edited.
+  if (isDraft && !publishing && next.scheduled_for) assertPublishable(next, photos || []);
+
+  if (publishing) {
+    next.scheduled_for = null;
+    next.schedule_error = null;
+    // A draft goes on the site: create its article, visible unless asked not to.
+    next.is_published = b.is_published !== false;
+    assertPublishable(next, photos || []);
+    Object.assign(next, blog.articleColumns(await blog.pushToShopify(next, photos || [])));
+  } else if (isDraft) {
+    next.is_published = false; // a draft isn't on the site until it's published
+  } else if (shopifyChanged) {
     Object.assign(next, blog.articleColumns(await blog.pushToShopify(next, photos || [])));
   }
 
   await withTransaction(async (client) => {
-    await client.query(
+    // The scheduler may have published it since it was read: don't write a
+    // stale "still a draft" over that.
+    const { rowCount } = await client.query(
       `UPDATE blog_posts SET title = $2, handle = $3, tags = $4, author_name = $5, is_published = $6,
               published_at = $7, featured_image_url = $8, body_text = $9, video_url = $10, closing_line = $11,
-              summary = $12, needs_copy = $13, instrument_id = $14, shopify_updated_at = $15, updated_at = now()
-        WHERE id = $1`,
+              summary = $12, needs_copy = $13, instrument_id = $14, shopify_updated_at = $15,
+              shopify_article_id = $16, scheduled_for = $17, scheduled_by = $18, schedule_error = $19,
+              updated_at = now()
+        WHERE id = $1 AND shopify_article_id IS NOT DISTINCT FROM $20`,
       [old.id, next.title, next.handle, next.tags, next.author_name, next.is_published, next.published_at,
         next.featured_image_url, next.body_text, next.video_url, next.closing_line, next.summary,
-        next.needs_copy, next.instrument_id, next.shopify_updated_at],
+        next.needs_copy, next.instrument_id, next.shopify_updated_at, next.shopify_article_id,
+        next.scheduled_for, next.scheduled_by, next.schedule_error, old.shopify_article_id],
     );
+    if (!rowCount) throw badRequest('This post was just published by its schedule — reload to see it');
     if (old.managed && b.photos !== undefined) await savePhotos(client, old.id, photos);
   });
   res.json(await postDetail(old.id));

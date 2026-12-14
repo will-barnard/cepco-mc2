@@ -19,6 +19,8 @@ const error = ref('');
 const q = ref('');
 const FILTERS = [
   { key: 'all', label: 'All' },
+  { key: 'drafts', label: 'Drafts' },
+  { key: 'scheduled', label: 'Scheduled' },
   { key: 'needs_copy', label: 'Needs copy' },
   { key: 'mc2', label: 'Made in MC2' },
   { key: 'hidden', label: 'Hidden' },
@@ -57,16 +59,20 @@ function setFilter(key) {
 const posts = computed(() => data.value?.posts || []);
 const counts = computed(() => ({
   all: posts.value.length,
+  drafts: posts.value.filter((p) => p.is_draft).length,
+  scheduled: posts.value.filter((p) => p.is_draft && p.scheduled_for).length,
   needs_copy: posts.value.filter((p) => p.needs_copy).length,
   mc2: posts.value.filter((p) => p.managed).length,
-  hidden: posts.value.filter((p) => !p.is_published).length,
+  hidden: posts.value.filter((p) => !p.is_draft && !p.is_published).length,
 }));
 const shown = computed(() => {
   const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return posts.value.filter((p) => {
+    if (filter.value === 'drafts' && !p.is_draft) return false;
+    if (filter.value === 'scheduled' && !(p.is_draft && p.scheduled_for)) return false;
     if (filter.value === 'needs_copy' && !p.needs_copy) return false;
     if (filter.value === 'mc2' && !p.managed) return false;
-    if (filter.value === 'hidden' && p.is_published) return false;
+    if (filter.value === 'hidden' && (p.is_draft || p.is_published)) return false;
     if (!words.length) return true;
     const hay = [p.title, ...(p.tags || []), p.author_name, p.instrument_nickname, p.instrument_model]
       .filter(Boolean).join(' ').toLowerCase();
@@ -75,6 +81,9 @@ const shown = computed(() => {
 });
 
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
+const fmtWhen = (d) => new Date(d).toLocaleString([], {
+  weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+});
 const thumb = (url) => (url ? `${url}${url.includes('?') ? '&' : '?'}width=160` : null);
 
 onMounted(load);
@@ -112,7 +121,8 @@ onMounted(load);
 
     <div v-if="loading" class="empty">Loading…</div>
     <div v-else-if="!shown.length" class="empty">
-      {{ filter === 'needs_copy' ? 'Nothing waiting on copy.' : 'No posts match.' }}
+      {{ filter === 'needs_copy' ? 'Nothing waiting on copy.' : filter === 'drafts' ? 'No drafts.'
+        : filter === 'scheduled' ? 'Nothing scheduled.' : 'No posts match.' }}
     </div>
 
     <div v-else class="card" style="padding: 0">
@@ -123,11 +133,15 @@ onMounted(load);
         <div class="blog-main">
           <div class="blog-title">
             {{ p.title }}
+            <span v-if="p.is_draft && p.scheduled_for" class="pill violet">Scheduled · {{ fmtWhen(p.scheduled_for) }}</span>
+            <span v-else-if="p.is_draft" class="pill blue">Draft</span>
+            <span v-if="p.is_draft && p.schedule_error && p.schedule_error !== 'Publishing…'" class="pill red" :title="p.schedule_error">Didn't publish</span>
             <span v-if="p.needs_copy" class="pill amber">Needs copy</span>
-            <span v-if="!p.is_published" class="pill slate">Hidden</span>
+            <span v-if="!p.is_draft && !p.is_published" class="pill slate">Hidden</span>
           </div>
           <div class="muted small">
-            {{ p.is_published ? fmtDate(p.published_at) : 'Not on the site' }}
+            <template v-if="p.is_draft">Draft · edited {{ fmtDate(p.updated_at) }}</template>
+            <template v-else>{{ p.is_published ? fmtDate(p.published_at) : 'Hidden from the site' }}</template>
             <template v-if="p.author_name"> · {{ p.author_name }}</template>
             <template v-if="p.managed"> · {{ p.photo_count }} photo{{ p.photo_count === 1 ? '' : 's' }}</template>
             <template v-else> · old site</template>

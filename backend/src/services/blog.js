@@ -315,6 +315,14 @@ async function uploadImage({ buffer, filename, mimeType, alt }) {
 // Publishing
 // ---------------------------------------------------------------------------
 
+const DRAFT_TITLE = 'Untitled draft';
+
+/** What a post needs before it can go on the site. */
+function assertPublishable(post, photos) {
+  if (!post.title || post.title === DRAFT_TITLE) throw badRequest('Give the post a title before publishing');
+  if (!photos.length && !(post.body_text && post.body_text.trim())) throw badRequest('Add some photos (or some copy) before publishing');
+}
+
 async function loadPhotos(postId) {
   const { rows } = await query(
     'SELECT * FROM blog_post_photos WHERE post_id = $1 ORDER BY sort_order, id', [postId],
@@ -448,6 +456,8 @@ module.exports = {
   syncIfStale,
   syncState,
   uploadImage,
+  DRAFT_TITLE,
+  assertPublishable,
   pushToShopify,
   articleColumns,
   deleteArticle,

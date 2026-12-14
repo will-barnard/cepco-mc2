@@ -68,6 +68,30 @@ function settle() {
 }
 
 const managed = computed(() => isNew.value || !!post.value?.managed);
+// A draft lives only in MC2 until it's published (no Shopify article yet).
+const isDraft = computed(() => isNew.value || !!post.value?.is_draft);
+const DRAFT_TITLE = 'Untitled draft';
+
+// Scheduling (migration 107): MC2 publishes the draft at that time.
+const scheduleOpen = ref(false);
+const scheduleAt = ref('');
+const scheduledFor = computed(() => post.value?.is_draft && post.value?.scheduled_for);
+const scheduleFailed = computed(() => post.value?.is_draft && post.value?.schedule_error
+  && post.value.schedule_error !== 'Publishing…' ? post.value.schedule_error : '');
+const fmtWhen = (d) => new Date(d).toLocaleString([], {
+  weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+});
+const pad = (n) => String(n).padStart(2, '0');
+const toLocalInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const minSchedule = computed(() => toLocalInput(new Date(Date.now() + 5 * 60 * 1000)));
+function openSchedule() {
+  // Default: the existing time, else tomorrow at 9.
+  let d;
+  if (scheduledFor.value) d = new Date(scheduledFor.value);
+  else { d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); }
+  scheduleAt.value = toLocalInput(d);
+  scheduleOpen.value = true;
+}
 
 // ---------------------------------------------------------------------------
 // Photos: { key, status: 'preparing'|'uploading'|'done'|'error', preview,
@@ -199,7 +223,7 @@ function onDropFiles(e) {
 function fromPost(p) {
   settle();
   form.value = {
-    title: p.title || '',
+    title: p.is_draft && p.title === DRAFT_TITLE ? '' : (p.title || ''),
     tags: [...(p.tags || [])],
     author_name: p.author_name || '',
     is_published: !!p.is_published,
@@ -254,13 +278,19 @@ watch(() => form.value.body_text, (v, old) => {
 });
 watch(form, () => { if (!suppress) dirty.value = true; }, { deep: true });
 
-const canSave = computed(() => !saving.value && !pending.value && !failed.value && form.value.title.trim()
-  && (!managed.value || photos.value.length || form.value.body_text.trim()));
+// A draft can be saved half-done; going on the site needs a title and
+// something to show.
+const uploadsSettled = computed(() => !saving.value && !pending.value && !failed.value);
+const hasContent = computed(() => !managed.value || photos.value.length || form.value.body_text.trim());
+const canSaveDraft = computed(() => uploadsSettled.value);
+const canPublish = computed(() => uploadsSettled.value && form.value.title.trim() && hasContent.value);
+const canSave = computed(() => (isDraft.value ? canSaveDraft.value : canPublish.value));
 const saveHint = computed(() => {
   if (pending.value) return `Waiting on ${pending.value} photo${pending.value === 1 ? '' : 's'}…`;
   if (failed.value) return `${failed.value} photo${failed.value === 1 ? '' : 's'} didn't upload — retry or remove ${failed.value === 1 ? 'it' : 'them'}`;
-  if (!form.value.title.trim()) return 'Give it a title';
-  if (managed.value && !photos.value.length && !form.value.body_text.trim()) return 'Add some photos';
+  const verb = isDraft.value ? 'To publish, give' : 'Give';
+  if (!form.value.title.trim()) return `${verb} it a title`;
+  if (!hasContent.value) return isDraft.value ? 'To publish, add some photos' : 'Add some photos';
   return '';
 });
 
@@ -272,8 +302,24 @@ function photoPayload() {
   }));
 }
 
-async function save() {
-  if (!canSave.value) return;
+/**
+ * mode: 'draft'      save, keep it in MC2 only (a schedule stays as it is)
+ *       'publish'    put a draft on the site now
+ *       'schedule'   save the draft and set its publish time (scheduleAt)
+ *       'unschedule' save the draft and cancel its schedule
+ *       'save'       an already-published post
+ */
+async function save(mode = 'save') {
+  const needsPublishable = mode === 'publish' || mode === 'schedule';
+  if (needsPublishable ? !canPublish.value : !canSave.value) return;
+  let extra = {};
+  if (mode === 'schedule') {
+    const when = new Date(scheduleAt.value);
+    if (!scheduleAt.value || Number.isNaN(when.getTime())) { error.value = 'Pick a date and time'; return; }
+    extra = { scheduled_for: when.toISOString() };
+  } else if (mode === 'unschedule') {
+    extra = { scheduled_for: null };
+  }
   saving.value = true;
   error.value = '';
   notice.value = '';
@@ -281,9 +327,13 @@ async function save() {
     const f = form.value;
     let saved;
     if (isNew.value) {
-      saved = await api.post('/blog/posts', { ...f, photos: photoPayload() });
+      saved = await api.post('/blog/posts', {
+        ...f, photos: photoPayload(), draft: mode !== 'publish', is_published: true, ...extra,
+      });
     } else if (managed.value) {
-      saved = await api.patch(`/blog/posts/${post.value.id}`, { ...f, photos: photoPayload() });
+      saved = await api.patch(`/blog/posts/${post.value.id}`, {
+        ...f, photos: photoPayload(), ...extra, ...(mode === 'publish' ? { publish: true, is_published: true } : {}),
+      });
     } else {
       saved = await api.patch(`/blog/posts/${post.value.id}`, {
         title: f.title, tags: f.tags, is_published: f.is_published, instrument_id: f.instrument_id,
@@ -295,7 +345,13 @@ async function save() {
     dirty.value = false;
     tagOptions.value = await api.get('/blog/tags').catch(() => tagOptions.value);
     if (wasNew) await router.replace(`/blog/${saved.id}`);
-    notice.value = saved.is_published ? 'Saved — it’s live on the site.' : 'Saved (hidden from the site).';
+    scheduleOpen.value = false;
+    if (mode === 'schedule') notice.value = `Scheduled — it goes on the site ${fmtWhen(saved.scheduled_for)}.`;
+    else if (mode === 'unschedule') notice.value = 'Schedule cancelled — it’s just a draft again.';
+    else if (saved.is_draft && saved.scheduled_for) notice.value = `Saved — still going out ${fmtWhen(saved.scheduled_for)}.`;
+    else if (saved.is_draft) notice.value = 'Draft saved — only in MC2 until you publish it.';
+    else if (mode === 'publish') notice.value = 'Published — it’s live on the site.';
+    else notice.value = saved.is_published ? 'Saved — it’s live on the site.' : 'Saved (hidden from the site).';
   } catch (err) {
     error.value = err.message;
   } finally {
@@ -306,7 +362,10 @@ async function save() {
 async function remove() {
   if (!post.value?.managed) return;
   // eslint-disable-next-line no-alert
-  if (!window.confirm(`Delete “${post.value.title}” from the site? This can't be undone.`)) return;
+  const msg = post.value.is_draft
+    ? `Delete the draft “${post.value.title}”?`
+    : `Delete “${post.value.title}” from the site? This can't be undone.`;
+  if (!window.confirm(msg)) return;
   saving.value = true;
   try {
     await api.del(`/blog/posts/${post.value.id}`);
@@ -343,10 +402,13 @@ onBeforeUnmount(() => {
     <div class="page-head">
       <div>
         <RouterLink to="/blog" class="small">← Blog</RouterLink>
-        <h1 style="margin: 4px 0">{{ isNew ? 'New post' : (form.title || 'Post') }}</h1>
+        <h1 style="margin: 4px 0">{{ isNew ? 'New post' : (form.title || (isDraft ? DRAFT_TITLE : 'Post')) }}</h1>
         <div v-if="post" class="muted small">
+          <span v-if="scheduledFor" class="pill violet" style="margin-right: 6px">Scheduled · {{ fmtWhen(scheduledFor) }}</span>
+          <span v-else-if="post.is_draft" class="pill blue" style="margin-right: 6px">Draft</span>
           <span v-if="post.needs_copy" class="pill amber" style="margin-right: 6px">Needs copy</span>
-          <span v-if="!post.is_published" class="pill slate" style="margin-right: 6px">Hidden</span>
+          <span v-if="!post.is_draft && !post.is_published" class="pill slate" style="margin-right: 6px">Hidden</span>
+          <template v-if="post.is_draft">Only in MC2 · last saved {{ new Date(post.updated_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) }}</template>
           <template v-if="post.published_at && post.is_published">Published {{ new Date(post.published_at).toLocaleDateString() }}</template>
           <template v-if="post.url && post.is_published"> · <a :href="post.url" target="_blank" rel="noopener">View on site ↗</a></template>
           <template v-if="post.admin_url"> · <a :href="post.admin_url" target="_blank" rel="noopener">Shopify admin ↗</a></template>
@@ -475,7 +537,7 @@ onBeforeUnmount(() => {
             <label>Author</label>
             <input v-model="form.author_name" maxlength="120" />
           </div>
-          <div class="field">
+          <div v-if="!isDraft" class="field">
             <label class="checkbox" style="margin-top: 22px">
               <input v-model="form.is_published" type="checkbox" />
               <span>Visible on the site</span>
@@ -488,16 +550,40 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <div v-if="scheduleFailed" class="alert" style="margin-bottom: 10px">
+        <strong>This was scheduled but didn't go out:</strong> {{ scheduleFailed }}
+        <div class="small">Fix it, then publish now or schedule it again.</div>
+      </div>
+      <div v-else-if="scheduledFor" class="alert" style="margin-bottom: 10px; border-color: var(--violet)">
+        Scheduled to go on the site <strong>{{ fmtWhen(scheduledFor) }}</strong>.
+        Anything you save before then goes out with it.
+        <button type="button" class="link small" style="margin-left: 8px" @click="openSchedule">Change time</button>
+        <button type="button" class="link small" style="margin-left: 8px" :disabled="!canSaveDraft" @click="save('unschedule')">Unschedule</button>
+      </div>
+      <div v-if="scheduleOpen" class="card schedule-card">
+        <label style="margin: 0">Go on the site at</label>
+        <input v-model="scheduleAt" type="datetime-local" :min="minSchedule" />
+        <button type="button" class="primary small" :disabled="!canPublish" @click="save('schedule')">
+          {{ scheduledFor ? 'Change schedule' : 'Schedule' }}
+        </button>
+        <button type="button" class="small" @click="scheduleOpen = false">Cancel</button>
+        <span class="muted small">Shop time ({{ Intl.DateTimeFormat().resolvedOptions().timeZone }}). Saves the draft too.</span>
+      </div>
       <div v-if="error" class="alert" style="margin-bottom: 10px">{{ error }}</div>
       <div v-if="notice" class="alert ok" style="margin-bottom: 10px">{{ notice }}</div>
 
       <div class="blog-actions">
-        <button class="primary" :disabled="!canSave" @click="save">
-          {{ saving ? 'Saving…' : isNew ? (form.is_published ? 'Publish' : 'Save hidden') : 'Save' }}
-        </button>
+        <template v-if="isDraft">
+          <button class="primary" :disabled="!canPublish" @click="save('publish')">{{ saving ? 'Saving…' : (scheduledFor ? 'Publish now' : 'Publish') }}</button>
+          <button v-if="!scheduledFor" :disabled="!canPublish" @click="openSchedule">Schedule…</button>
+          <button :disabled="!canSaveDraft" @click="save('draft')">{{ scheduledFor ? 'Save' : 'Save draft' }}</button>
+        </template>
+        <button v-else class="primary" :disabled="!canSave" @click="save('save')">{{ saving ? 'Saving…' : 'Save' }}</button>
         <span v-if="saveHint" class="muted small">{{ saveHint }}</span>
         <span style="flex: 1" />
-        <button v-if="post?.managed" type="button" class="danger small" :disabled="saving" @click="remove">Delete post</button>
+        <button v-if="post?.managed" type="button" class="danger small" :disabled="saving" @click="remove">
+          {{ post.is_draft ? 'Delete draft' : 'Delete post' }}
+        </button>
       </div>
     </template>
   </div>
@@ -525,6 +611,8 @@ onBeforeUnmount(() => {
 .blog-photo-tools { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; background: rgba(0, 0, 0, .55); }
 .blog-photo-tools button { background: none; border: none; color: #fff; min-height: 30px; padding: 2px 8px; font-size: 16px; }
 .blog-photo-tools button:disabled { opacity: .3; }
+.schedule-card { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.schedule-card input { width: auto; }
 .blog-actions {
   position: sticky; bottom: 0; z-index: 5; display: flex; gap: 12px; align-items: center;
   padding: 12px 0; background: var(--bg); border-top: 1px solid var(--border);
