@@ -462,6 +462,11 @@ watch(() => props.id, () => { loading.value = true; load(); });
             class="btn small" title="This piece's photo folder (Google Drive, from the old Inventory Log)"
           >Photo album ↗</a>
           <button type="button" class="small" :disabled="creatingTicket" @click="createTicket">New ticket</button>
+          <!-- Blog (migration 106): a post about this piece, its MC2 photos ready to pick. -->
+          <RouterLink
+            v-if="auth.isAdmin" :to="{ name: 'blog-post', params: { id: 'new' }, query: { instrument: item.id } }"
+            class="btn small"
+          >Blog post</RouterLink>
           <button v-if="!isInventory" type="button" class="small primary" @click="showAcquire = !showAcquire">
             {{ showAcquire ? 'Cancel' : 'Add to inventory' }}
           </button>

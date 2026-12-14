@@ -55,9 +55,9 @@ function closeMoreMenu() {
 // always-visible row showing they're active. Parts/Supplies lives at
 // /new?tab=parts (shared with New Ticket/New Task), so it only counts when
 // that tab is the one actually selected.
-const MORE_PATHS = ['/find', '/fleet/calendar', '/hours', '/ceppys', '/lunch'];
+const MORE_PATHS = ['/find', '/fleet/calendar', '/hours', '/ceppys', '/lunch', '/blog'];
 const moreActive = computed(() => {
-  if (MORE_PATHS.includes(route.path)) return true;
+  if (MORE_PATHS.includes(route.path) || route.path.startsWith('/blog/')) return true;
   return route.path === '/new' && route.query.tab === 'parts';
 });
 
@@ -257,6 +257,7 @@ async function signOut() {
             <RouterLink to="/hours">Hours</RouterLink>
             <RouterLink to="/ceppys">Ceppys</RouterLink>
             <RouterLink to="/lunch">Friday Lunch</RouterLink>
+            <RouterLink v-if="auth.isAdmin" to="/blog">Blog</RouterLink>
           </div>
         </div>
 

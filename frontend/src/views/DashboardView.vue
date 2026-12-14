@@ -193,7 +193,15 @@ watch(mineShowAll, () => {
   loadMine();
 });
 
+// Blog photo posts still waiting for their write-up (migration 106) --
+// admins only, like the Blog page. A Shopify/blog hiccup never blocks the
+// dashboard.
+const blogNeedsCopy = ref(0);
+
 onMounted(async () => {
+  if (auth.isAdmin) {
+    api.get('/blog/needs-copy-count').then((r) => { blogNeedsCopy.value = r.count; }).catch(() => {});
+  }
   await Promise.all([
     api.get('/tickets/summary').then((s) => { summary.value = s; }),
     loadPriorityAndTodos(),
@@ -224,6 +232,16 @@ onMounted(async () => {
       <!-- Restoration sales from Shopify waiting on a reviewer (migration
            100). Renders nothing unless you're a reviewer with work to do. -->
       <RestorationIntakePanel />
+
+      <div v-if="auth.isAdmin && blogNeedsCopy" class="card" style="margin-bottom: 24px; border-color: var(--amber)">
+        <div class="row" style="justify-content: space-between; align-items: center">
+          <div>
+            <strong>{{ blogNeedsCopy }} blog post{{ blogNeedsCopy === 1 ? '' : 's' }} need{{ blogNeedsCopy === 1 ? 's' : '' }} copy</strong>
+            <div class="muted small">Photos are up — the write-up is still to do.</div>
+          </div>
+          <RouterLink :to="{ name: 'blog', query: { filter: 'needs_copy' } }" class="btn small">Write {{ blogNeedsCopy === 1 ? 'it' : 'them' }} →</RouterLink>
+        </div>
+      </div>
 
       <div
         v-if="auth.isAdmin && departing.length" class="card"

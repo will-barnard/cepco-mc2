@@ -56,6 +56,12 @@ const routes = [
   { path: '/hours', name: 'hours', component: () => import('./views/HoursView.vue') },
   { path: '/ceppys', name: 'ceppys', component: () => import('./views/CeppysView.vue') },
   { path: '/lunch', name: 'friday-lunch', component: () => import('./views/FridayLunchView.vue') },
+  // Blog (migration 106): the Workshop Blog on Shopify, written from MC2.
+  { path: '/blog', name: 'blog', component: () => import('./views/BlogView.vue'), meta: { admin: true } },
+  {
+    path: '/blog/:id(new|\\d+)', name: 'blog-post',
+    component: () => import('./views/BlogPostView.vue'), meta: { admin: true },
+  },
   { path: '/account', name: 'account', component: () => import('./views/AccountView.vue') },
   // Settings: one shell (grouped sidebar) with every section as a child
   // route -- see views/settings/SettingsLayout.vue and settingsNav.js. The

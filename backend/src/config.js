@@ -75,6 +75,8 @@ const config = {
     adminApiToken: process.env.SHOPIFY_ADMIN_API_TOKEN || '',
     shopDomain: process.env.SHOPIFY_SHOP_DOMAIN || '',
     apiVersion: process.env.SHOPIFY_API_VERSION || '2026-07',
+    // The blog MC2 writes to (More -> Blog): the Workshop Blog, /blogs/news.
+    blogHandle: process.env.SHOPIFY_BLOG_HANDLE || 'news',
   },
 
   // Two-way customer-contact sync (backend/src/xero.js,
