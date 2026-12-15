@@ -196,7 +196,7 @@ async function doSync() {
     const data = await shopify.graphql(
       `query($id: ID!, $after: String) {
          blog(id: $id) { articles(first: 100, after: $after) {
-           nodes { ${ARTICLE_FIELDS} } pageInfo { hasNextPage endCursor } } } }`,
+           nodes { ${ARTICLE_FIELDS} body } pageInfo { hasNextPage endCursor } } } }`,
       { id: blog.id, after },
     );
     const conn = data.blog.articles;
@@ -222,18 +222,30 @@ async function doSync() {
   );
 }
 
+/** An article body's text, for comparing posts (the Instagram duplicate check). */
+function htmlToText(html) {
+  return String(html || '')
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<br\s*\/?>|<\/(p|div|h\d|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&rsquo;|&lsquo;/g, "'")
+    .replace(/&ldquo;|&rdquo;/g, '"').replace(/&[a-z]+;|&#\d+;/gi, ' ')
+    .replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim()
+    .slice(0, 20000);
+}
+
 async function upsertFromShopify(a) {
   await query(
     `INSERT INTO blog_posts (shopify_article_id, title, handle, tags, author_name, is_published,
-                             published_at, featured_image_url, shopify_updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                             published_at, featured_image_url, shopify_updated_at, body_plain)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      ON CONFLICT (shopify_article_id) DO UPDATE SET
        title = EXCLUDED.title, handle = EXCLUDED.handle, tags = EXCLUDED.tags,
        author_name = EXCLUDED.author_name, is_published = EXCLUDED.is_published,
        published_at = EXCLUDED.published_at, featured_image_url = EXCLUDED.featured_image_url,
-       shopify_updated_at = EXCLUDED.shopify_updated_at`,
+       shopify_updated_at = EXCLUDED.shopify_updated_at, body_plain = EXCLUDED.body_plain`,
     [a.id, a.title, a.handle, a.tags || [], a.author ? a.author.name : null, a.isPublished,
-      a.publishedAt, a.image ? a.image.url : null, a.updatedAt],
+      a.publishedAt, a.image ? a.image.url : null, a.updatedAt, a.body === undefined ? null : htmlToText(a.body)],
   );
 }
 
@@ -471,4 +483,5 @@ module.exports = {
   cleanTags,
   storefrontUrl,
   suggestTagsForInstrument,
+  htmlToText,
 };

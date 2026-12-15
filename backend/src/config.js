@@ -95,6 +95,15 @@ const config = {
     // without it the link uses Xero's org-less contact URL.
     shortCode: process.env.XERO_SHORT_CODE || '',
   },
+
+  // Will's dry-dock personal API (services/drydock.js) -- text generation
+  // on his own machines, used for the Instagram catch-up's duplicate check
+  // (More -> Blog -> From Instagram). Both unset by default; the button
+  // says dry-dock isn't connected rather than failing.
+  drydock: {
+    baseUrl: (process.env.DRYDOCK_BASE_URL || '').replace(/\/$/, ''),
+    apiKey: process.env.DRYDOCK_API_KEY || '',
+  },
 };
 
 if (config.env === 'production' && config.jwtSecret === 'dev-only-insecure-secret') {

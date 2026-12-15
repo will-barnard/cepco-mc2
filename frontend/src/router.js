@@ -58,6 +58,8 @@ const routes = [
   { path: '/lunch', name: 'friday-lunch', component: () => import('./views/FridayLunchView.vue') },
   // Blog (migration 106): the Workshop Blog on Shopify, written from MC2.
   { path: '/blog', name: 'blog', component: () => import('./views/BlogView.vue'), meta: { admin: true } },
+  // Instagram catch-up (migration 108): old Instagram posts -> blog drafts.
+  { path: '/blog/instagram', name: 'blog-instagram', component: () => import('./views/BlogInstagramView.vue'), meta: { admin: true } },
   {
     path: '/blog/:id(new|\\d+)', name: 'blog-post',
     component: () => import('./views/BlogPostView.vue'), meta: { admin: true },

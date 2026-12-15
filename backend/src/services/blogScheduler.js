@@ -59,7 +59,8 @@ async function publishOne(id) {
 
   try {
     const photos = await blog.loadPhotos(post.id);
-    const next = { ...post, is_published: true };
+    // An Instagram draft (migration 108) keeps the date it was on Instagram.
+    const next = { ...post, is_published: true, publish_date: post.dated_as_of || null };
     blog.assertPublishable(next, photos);
     const cols = blog.articleColumns(await blog.pushToShopify(next, photos));
     await query(

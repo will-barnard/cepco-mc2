@@ -56,7 +56,7 @@ const upload = multer({
   limits: { fileSize: 20 * 1024 * 1024, files: 1 },
 });
 
-const SOURCE_KINDS = new Set(['upload', 'instrument_photo', 'ticket_photo']);
+const SOURCE_KINDS = new Set(['upload', 'instrument_photo', 'ticket_photo', 'instagram']);
 
 const text = (v, max) => {
   if (v === undefined || v === null) return null;
@@ -86,7 +86,36 @@ async function postDetail(id) {
   return {
     ...post, is_draft: !post.shopify_article_id, photos, instrument,
     url: await blog.storefrontUrl(post.handle), admin_url: adminUrl,
+    instagram: await instagramSource(post.id),
   };
+}
+
+/**
+ * The Instagram post(s) a draft was made from (migration 108): the original
+ * caption to write from, and any video that wasn't brought over.
+ */
+async function instagramSource(postId) {
+  const { rows } = await query(
+    `SELECT id, kind, caption, posted_at, media, status FROM instagram_posts
+      WHERE blog_post_id = $1 AND status = 'drafted' ORDER BY posted_at`,
+    [postId],
+  );
+  if (!rows.length) return [];
+  const videoUris = rows.flatMap((r) => (r.media || []).filter((m) => m.kind === 'video').map((m) => m.uri));
+  const { rows: files } = videoUris.length
+    ? await query('SELECT id, uri FROM instagram_files WHERE uri = ANY($1)', [videoUris])
+    : { rows: [] };
+  const fileId = new Map(files.map((f) => [f.uri, f.id]));
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.kind,
+    caption: r.caption,
+    posted_at: r.posted_at,
+    videos: (r.media || []).filter((m) => m.kind === 'video').map((m) => ({
+      uri: m.uri,
+      url: fileId.has(m.uri) ? `/api/blog/instagram/files/${fileId.get(m.uri)}` : null,
+    })),
+  }));
 }
 
 async function assertInstrument(id) {
@@ -167,6 +196,7 @@ router.get('/posts', asyncHandler(async (req, res) => {
     `SELECT p.id, p.title, p.handle, p.tags, p.author_name, p.is_published, p.published_at,
             p.featured_image_url, p.managed, p.needs_copy, p.instrument_id, p.updated_at,
             (p.shopify_article_id IS NULL) AS is_draft, p.scheduled_for, p.schedule_error,
+            p.video_pending, p.dated_as_of,
             i.nickname AS instrument_nickname, i.model AS instrument_model, i.year AS instrument_year,
             (SELECT count(*)::int FROM blog_post_photos ph WHERE ph.post_id = p.id) AS photo_count
        FROM blog_posts p LEFT JOIN instruments i ON i.id = p.instrument_id
@@ -369,6 +399,10 @@ router.patch('/posts/:id(\\d+)', asyncHandler(async (req, res) => {
     if (b.closing_line !== undefined) next.closing_line = text(b.closing_line, 500);
     if (b.summary !== undefined) next.summary = text(b.summary, 1000);
     if (b.needs_copy !== undefined) next.needs_copy = !!b.needs_copy;
+    // Instagram video still to look at (migration 108): cleared by hand, or
+    // by giving the post a video.
+    if (b.video_pending !== undefined) next.video_pending = !!b.video_pending;
+    if (next.video_url) next.video_pending = false;
     photos = b.photos !== undefined ? cleanPhotos(b.photos, next.title) : await blog.loadPhotos(old.id);
   } else {
     const off = ['body_text', 'video_url', 'closing_line', 'summary', 'photos', 'author_name']
@@ -383,6 +417,9 @@ router.patch('/posts/:id(\\d+)', asyncHandler(async (req, res) => {
     next.publish_date = pastDate(b.publish_date);
     if (!isDraft && !next.is_published) throw badRequest('Make the post visible on the site to change its date');
   }
+  // An Instagram draft goes out dated when it was on Instagram, unless
+  // someone picked a date.
+  if (publishing && !next.publish_date && old.dated_as_of) next.publish_date = new Date(old.dated_as_of).toISOString();
 
   // Shopify only needs to hear about what it shows.
   const shopifyChanged = ['title', 'is_published', 'body_text', 'video_url', 'closing_line', 'summary', 'author_name']
@@ -423,12 +460,12 @@ router.patch('/posts/:id(\\d+)', asyncHandler(async (req, res) => {
               published_at = $7, featured_image_url = $8, body_text = $9, video_url = $10, closing_line = $11,
               summary = $12, needs_copy = $13, instrument_id = $14, shopify_updated_at = $15,
               shopify_article_id = $16, scheduled_for = $17, scheduled_by = $18, schedule_error = $19,
-              updated_at = now()
+              video_pending = $21, updated_at = now()
         WHERE id = $1 AND shopify_article_id IS NOT DISTINCT FROM $20`,
       [old.id, next.title, next.handle, next.tags, next.author_name, next.is_published, next.published_at,
         next.featured_image_url, next.body_text, next.video_url, next.closing_line, next.summary,
         next.needs_copy, next.instrument_id, next.shopify_updated_at, next.shopify_article_id,
-        next.scheduled_for, next.scheduled_by, next.schedule_error, old.shopify_article_id],
+        next.scheduled_for, next.scheduled_by, next.schedule_error, old.shopify_article_id, !!next.video_pending],
     );
     if (!rowCount) throw badRequest('This post was just published by its schedule — reload to see it');
     if (old.managed && b.photos !== undefined) await savePhotos(client, old.id, photos);
@@ -440,7 +477,17 @@ router.delete('/posts/:id(\\d+)', asyncHandler(async (req, res) => {
   const post = await loadPost(req.params.id);
   if (!post.managed) throw badRequest('Posts from the old site can only be deleted in Shopify admin');
   if (post.shopify_article_id) await blog.deleteArticle(post.shopify_article_id);
-  await query('DELETE FROM blog_posts WHERE id = $1', [post.id]);
+  await withTransaction(async (client) => {
+    // Instagram posts it was made from (or marked as covered by) go back on
+    // the catch-up list rather than silently dropping off it.
+    await client.query(
+      `UPDATE instagram_posts SET status = 'new', blog_post_id = NULL, skip_reason = NULL, draft_group = NULL,
+              draft_options = NULL, updated_at = now()
+        WHERE blog_post_id = $1`,
+      [post.id],
+    );
+    await client.query('DELETE FROM blog_posts WHERE id = $1', [post.id]);
+  });
   res.status(204).end();
 }));
 

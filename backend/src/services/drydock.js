@@ -1,0 +1,66 @@
+'use strict';
+
+/**
+ * Client for Will's dry-dock personal API (POST /api/v1/generate): text
+ * generation on his own machines. Used by the Instagram catch-up's
+ * duplicate check (services/instagramJudge.js).
+ *
+ * Treat every call as a call to a machine that may be asleep:
+ *   - It blocks until a worker answers -- seconds to tens of seconds, capped
+ *     at the server's GENERATE_TIMEOUT_SECONDS (120 by default) whatever
+ *     `timeout` asks for. Never call it in a request a person is waiting on.
+ *   - No `pool` is sent: unpinned, dry-dock falls back to the always-on Mac
+ *     mini when the MacBook is asleep.
+ *   - The response's `model` echoes what was asked for; `worker` and `pool`
+ *     say where it actually ran, so those are what get recorded.
+ *
+ * Errors come back as DrydockError with `retry` saying what to do:
+ *   'never'  401/422 -- a config or caller bug
+ *   'later'  503 (no worker online / API off), network failure
+ *   'once'   502/504 -- the worker failed or ran out of time on this one
+ */
+
+const config = require('../config');
+
+class DrydockError extends Error {
+  constructor(message, { status = 0, retry = 'later' } = {}) {
+    super(message);
+    this.status = status;
+    this.retry = retry;
+  }
+}
+
+const configured = () => !!(config.drydock.baseUrl && config.drydock.apiKey);
+
+async function generate({ system, prompt, timeout = 120 }) {
+  if (!configured()) {
+    throw new DrydockError('dry-dock isn’t connected on this server (DRYDOCK_BASE_URL / DRYDOCK_API_KEY)', { retry: 'never' });
+  }
+  let res;
+  try {
+    res = await fetch(`${config.drydock.baseUrl}/api/v1/generate`, {
+      method: 'POST',
+      headers: { 'X-API-Key': config.drydock.apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ system, prompt, timeout }),
+      // A little past the server's own cap, so its 504 arrives first.
+      signal: AbortSignal.timeout((timeout + 30) * 1000),
+    });
+  } catch (err) {
+    throw new DrydockError(`Couldn’t reach dry-dock (${err.name === 'TimeoutError' ? 'timed out' : err.message})`);
+  }
+  let body = null;
+  try { body = await res.json(); } catch { /* not JSON */ }
+  if (res.ok) {
+    if (!body || typeof body.content !== 'string') throw new DrydockError('dry-dock sent back something unexpected', { status: res.status, retry: 'once' });
+    return { content: body.content, worker: body.worker || null, pool: body.pool || null, elapsed_ms: body.elapsed_ms ?? null };
+  }
+  const detail = body && (body.detail || body.error);
+  const msg = typeof detail === 'string' ? detail : null;
+  if (res.status === 401) throw new DrydockError('dry-dock rejected MC2’s API key', { status: 401, retry: 'never' });
+  if (res.status === 422) throw new DrydockError(`dry-dock refused the request${msg ? `: ${msg}` : ''}`, { status: 422, retry: 'never' });
+  if (res.status === 503) throw new DrydockError(`No dry-dock worker is online right now${msg ? ` (${msg})` : ''}`, { status: 503, retry: 'later' });
+  if (res.status === 504) throw new DrydockError('The dry-dock worker ran out of time', { status: 504, retry: 'once' });
+  throw new DrydockError(`dry-dock error (HTTP ${res.status})${msg ? `: ${msg}` : ''}`, { status: res.status, retry: 'once' });
+}
+
+module.exports = { generate, configured, DrydockError };

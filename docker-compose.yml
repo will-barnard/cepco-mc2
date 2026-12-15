@@ -63,6 +63,13 @@ services:
       XERO_SHORT_CODE: ${XERO_SHORT_CODE:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
+      # dry-dock personal API, for the Instagram catch-up's duplicate check
+      # (optional -- without it that one button says it isn't connected).
+      DRYDOCK_BASE_URL: ${DRYDOCK_BASE_URL:-}
+      DRYDOCK_API_KEY: ${DRYDOCK_API_KEY:-}
+      # Instagram export zips are saved here while they're read (a full
+      # export can be a few GB, more than the container's own disk may want).
+      UPLOAD_TMP_DIR: /data/uploads/tmp
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
     volumes:

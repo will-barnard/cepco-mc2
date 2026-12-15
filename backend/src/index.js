@@ -13,6 +13,8 @@ const ceppyScheduler = require('./services/ceppyScheduler');
 const recurringTickets = require('./services/recurringTickets');
 const xeroScheduler = require('./services/xeroScheduler');
 const blogScheduler = require('./services/blogScheduler');
+const instagramDrafts = require('./services/instagramDrafts');
+const instagramImport = require('./services/instagramImport');
 const shopifyOrders = require('./services/shopifyOrders');
 
 const app = express();
@@ -75,6 +77,8 @@ app.use('/api/invoices', require('./routes/invoices'));
 app.use('/api/settings', require('./routes/settings'));
 app.use('/api/ceppys', require('./routes/ceppys'));
 app.use('/api/lunch', require('./routes/fridayLunch'));
+// Before /api/blog: the Instagram catch-up (migration 108) is its own router.
+app.use('/api/blog/instagram', require('./routes/blogInstagram'));
 app.use('/api/blog', require('./routes/blog'));
 app.use('/api/xero', require('./routes/xero'));
 app.use('/api/recurring-ticket-templates', require('./routes/recurringTicketTemplates'));
@@ -97,6 +101,10 @@ async function start() {
   xeroScheduler.start();
   // Scheduled blog drafts go on the site at their time (migration 107).
   blogScheduler.start();
+  // Instagram catch-up (migration 108): an import a restart cut off is
+  // marked as such, and queued drafts carry on.
+  instagramImport.markInterrupted().catch((err) => console.error('[instagram]', err.message));
+  instagramDrafts.start();
   // Retries for Shopify order steps that failed, runs a restart cut off,
   // and Xero notes waiting on a customer link (services/shopifyOrders.js).
   shopifyOrders.start();

@@ -22,6 +22,7 @@ const FILTERS = [
   { key: 'drafts', label: 'Drafts' },
   { key: 'scheduled', label: 'Scheduled' },
   { key: 'needs_copy', label: 'Needs copy' },
+  { key: 'video', label: 'Video to add' },
   { key: 'mc2', label: 'Made in MC2' },
   { key: 'hidden', label: 'Hidden' },
 ];
@@ -62,6 +63,7 @@ const counts = computed(() => ({
   drafts: posts.value.filter((p) => p.is_draft).length,
   scheduled: posts.value.filter((p) => p.is_draft && p.scheduled_for).length,
   needs_copy: posts.value.filter((p) => p.needs_copy).length,
+  video: posts.value.filter((p) => p.video_pending).length,
   mc2: posts.value.filter((p) => p.managed).length,
   hidden: posts.value.filter((p) => !p.is_draft && !p.is_published).length,
 }));
@@ -71,6 +73,7 @@ const shown = computed(() => {
     if (filter.value === 'drafts' && !p.is_draft) return false;
     if (filter.value === 'scheduled' && !(p.is_draft && p.scheduled_for)) return false;
     if (filter.value === 'needs_copy' && !p.needs_copy) return false;
+    if (filter.value === 'video' && !p.video_pending) return false;
     if (filter.value === 'mc2' && !p.managed) return false;
     if (filter.value === 'hidden' && (p.is_draft || p.is_published)) return false;
     if (!words.length) return true;
@@ -102,6 +105,7 @@ onMounted(load);
       </div>
       <div class="row">
         <button class="small" :disabled="syncing" @click="refresh">{{ syncing ? 'Syncing…' : 'Refresh from Shopify' }}</button>
+        <RouterLink to="/blog/instagram" class="btn small">From Instagram</RouterLink>
         <RouterLink to="/blog/new" class="btn primary small">New post</RouterLink>
       </div>
     </div>
@@ -121,7 +125,7 @@ onMounted(load);
 
     <div v-if="loading" class="empty">Loading…</div>
     <div v-else-if="!shown.length" class="empty">
-      {{ filter === 'needs_copy' ? 'Nothing waiting on copy.' : filter === 'drafts' ? 'No drafts.'
+      {{ filter === 'needs_copy' ? 'Nothing waiting on copy.' : filter === 'video' ? 'No Instagram video waiting.' : filter === 'drafts' ? 'No drafts.'
         : filter === 'scheduled' ? 'Nothing scheduled.' : 'No posts match.' }}
     </div>
 
@@ -137,10 +141,11 @@ onMounted(load);
             <span v-else-if="p.is_draft" class="pill blue">Draft</span>
             <span v-if="p.is_draft && p.schedule_error && p.schedule_error !== 'Publishing…'" class="pill red" :title="p.schedule_error">Didn't publish</span>
             <span v-if="p.needs_copy" class="pill amber">Needs copy</span>
+            <span v-if="p.video_pending" class="pill orange" title="Its Instagram post had video that wasn't brought over">Video to add</span>
             <span v-if="!p.is_draft && !p.is_published" class="pill slate">Hidden</span>
           </div>
           <div class="muted small">
-            <template v-if="p.is_draft">Draft · edited {{ fmtDate(p.updated_at) }}</template>
+            <template v-if="p.is_draft">Draft · edited {{ fmtDate(p.updated_at) }}<template v-if="p.dated_as_of"> · will be dated {{ fmtDate(p.dated_as_of) }}</template></template>
             <template v-else>{{ p.is_published ? fmtDate(p.published_at) : 'Hidden from the site' }}</template>
             <template v-if="p.author_name"> · {{ p.author_name }}</template>
             <template v-if="p.managed"> · {{ p.photo_count }} photo{{ p.photo_count === 1 ? '' : 's' }}</template>

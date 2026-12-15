@@ -90,8 +90,10 @@ const minSchedule = computed(() => toLocalInput(new Date(Date.now() + 5 * 60 * 1
 const dateOpen = ref(false);
 const dateValue = ref('');
 const todayInput = computed(() => toLocalInput(new Date()).slice(0, 10));
+// An Instagram draft (migration 108) starts from the day it was on Instagram.
+const draftDate = () => (post.value?.is_draft && post.value?.dated_as_of ? new Date(post.value.dated_as_of) : null);
 function openDate() {
-  const base = post.value?.published_at && !post.value.is_draft ? new Date(post.value.published_at) : new Date();
+  const base = post.value?.published_at && !post.value.is_draft ? new Date(post.value.published_at) : (draftDate() || new Date());
   dateValue.value = toLocalInput(base).slice(0, 10);
   scheduleOpen.value = false;
   dateOpen.value = true;
@@ -99,7 +101,7 @@ function openDate() {
 function pickedDateIso() {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue.value)) return null;
   const [y, m, d] = dateValue.value.split('-').map(Number);
-  const base = post.value?.published_at && !post.value.is_draft ? new Date(post.value.published_at) : null;
+  const base = post.value?.published_at && !post.value.is_draft ? new Date(post.value.published_at) : draftDate();
   const when = new Date(y, m - 1, d, base ? base.getHours() : 12, base ? base.getMinutes() : 0);
   // Today at noon may still be in the future this morning: cap it at now.
   return (when > new Date() ? new Date() : when).toISOString();
@@ -332,6 +334,18 @@ function photoPayload() {
  *       'unschedule' save the draft and cancel its schedule
  *       'save'       an already-published post
  */
+// Instagram source (migration 108): video that wasn't brought over.
+const instagramVideos = computed(() => (post.value?.instagram || []).flatMap((ig) => ig.videos));
+async function clearVideoPending() {
+  error.value = '';
+  try {
+    await api.patch(`/blog/posts/${post.value.id}`, { video_pending: false });
+    post.value = { ...post.value, video_pending: false };
+  } catch (err) {
+    error.value = err.message;
+  }
+}
+
 async function save(mode = 'save', { publishDate = null } = {}) {
   const needsPublishable = mode === 'publish' || mode === 'schedule';
   if (needsPublishable ? !canPublish.value : !canSave.value) return;
@@ -371,7 +385,7 @@ async function save(mode = 'save', { publishDate = null } = {}) {
     if (wasNew) await router.replace(`/blog/${saved.id}`);
     scheduleOpen.value = false;
     dateOpen.value = false;
-    if (publishDate && mode === 'publish') notice.value = `Published, dated ${fmtDay(saved.published_at)}.`;
+    if ((publishDate || saved.dated_as_of) && mode === 'publish') notice.value = `Published, dated ${fmtDay(saved.published_at)}.`;
     else if (publishDate) notice.value = `Date changed to ${fmtDay(saved.published_at)}.`;
     else if (mode === 'schedule') notice.value = `Scheduled — it goes on the site ${fmtWhen(saved.scheduled_for)}.`;
     else if (mode === 'unschedule') notice.value = 'Schedule cancelled — it’s just a draft again.';
@@ -434,6 +448,7 @@ onBeforeUnmount(() => {
           <span v-if="scheduledFor" class="pill violet" style="margin-right: 6px">Scheduled · {{ fmtWhen(scheduledFor) }}</span>
           <span v-else-if="post.is_draft" class="pill blue" style="margin-right: 6px">Draft</span>
           <span v-if="post.needs_copy" class="pill amber" style="margin-right: 6px">Needs copy</span>
+          <span v-if="post.video_pending" class="pill orange" style="margin-right: 6px">Video to add</span>
           <span v-if="!post.is_draft && !post.is_published" class="pill slate" style="margin-right: 6px">Hidden</span>
           <template v-if="post.is_draft">Only in MC2 · last saved {{ new Date(post.updated_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) }}</template>
           <template v-if="post.published_at && post.is_published">
@@ -451,6 +466,29 @@ onBeforeUnmount(() => {
       <div v-if="!managed" class="alert" style="margin-bottom: 16px">
         This post came from the old site. Its title, tags, visibility and instrument can be changed here;
         its text and photos are edited in <a v-if="post?.admin_url" :href="post.admin_url" target="_blank" rel="noopener">Shopify admin</a><template v-else>Shopify admin</template>.
+      </div>
+
+      <!-- Made from Instagram (migration 108) -->
+      <div v-if="post?.instagram?.length" class="card">
+        <div class="row" style="justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px">
+          <strong>From Instagram</strong>
+          <span class="muted small">
+            Posted {{ post.instagram.map((ig) => fmtDay(ig.posted_at)).join(', ') }}<template v-if="post.is_draft && post.dated_as_of">
+              · publishing dates it {{ fmtDay(post.dated_as_of) }} (Past-date… to pick another day)</template>
+          </span>
+        </div>
+        <div v-if="post.video_pending" class="alert" style="margin: 8px 0 0">
+          The Instagram post had video that wasn't brought over.
+          <template v-for="(v, i) in instagramVideos" :key="v.uri">
+            <a v-if="v.url" :href="v.url" target="_blank" rel="noopener">Open video{{ instagramVideos.length > 1 ? ` ${i + 1}` : '' }}</a><template v-if="i < instagramVideos.length - 1"> · </template>
+          </template>
+          — put it on YouTube and add the link under Video, or
+          <button type="button" class="link small" @click="clearVideoPending">it's not needed</button>.
+        </div>
+        <details v-for="ig in post.instagram" :key="ig.id" class="small" style="margin-top: 8px">
+          <summary class="muted">Original caption{{ post.instagram.length > 1 ? ` (${fmtDay(ig.posted_at)})` : '' }}</summary>
+          <p style="white-space: pre-wrap; margin: 6px 0 0">{{ ig.caption || '(no caption)' }}</p>
+        </details>
       </div>
 
       <!-- Title + tags -->

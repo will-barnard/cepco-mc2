@@ -12,7 +12,8 @@
     "import:csv": "node src/scripts/importCsv.js",
     "import:inventory": "node src/scripts/importInventory.js",
     "shopify:register-webhooks": "node src/scripts/registerShopifyWebhooks.js",
-    "test": "node test/lunchTally.mjs && node test/smoke.mjs && node test/photos.mjs"
+    "instagram:import": "node src/scripts/importInstagram.js",
+    "test": "node test/lunchTally.mjs && node test/smoke.mjs && node test/photos.mjs && node test/instagram.mjs"
   },
   "dependencies": {
     "@google-cloud/storage": "^7.14.0",
