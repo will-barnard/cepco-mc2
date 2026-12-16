@@ -54,7 +54,7 @@ Reply with JSON only, no other text:
 
 const state = {
   running: false, total: 0, done: 0, same: 0, unsure: 0, failed: 0,
-  last_worker: null, error: null, started_at: null, finished_at: null,
+  last_worker: null, last_call_seconds: null, error: null, started_at: null, finished_at: null,
 };
 
 const htmlToText = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
@@ -92,13 +92,35 @@ function buildPrompt(row) {
   ].filter((l) => l !== null).join('\n');
 }
 
-/** The first {...} in a reply, read leniently (models like to add prose). */
+/** Every balanced {...} in a string, in order (strings and escapes respected). */
+function jsonObjects(text) {
+  const out = [];
+  for (let i = text.indexOf('{'); i !== -1; i = text.indexOf('{', i + 1)) {
+    let depth = 0;
+    let inStr = false;
+    for (let k = i; k < text.length; k += 1) {
+      const c = text[k];
+      if (inStr) {
+        if (c === '\\') k += 1;
+        else if (c === '"') inStr = false;
+      } else if (c === '"') inStr = true;
+      else if (c === '{') depth += 1;
+      else if (c === '}' && --depth === 0) { out.push(text.slice(i, k + 1)); break; }
+    }
+  }
+  return out;
+}
+
+/**
+ * The verdict JSON in a reply, read leniently: reasoning models (qwen3,
+ * deepseek-r1) put their working in <think>...</think> first, and any model
+ * may wrap the JSON in prose. The last object with a valid verdict wins.
+ */
 function parseVerdict(content) {
-  const text = String(content || '');
-  const m = text.match(/\{[\s\S]*\}/);
-  if (m) {
+  const text = String(content || '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, ' ');
+  for (const raw of jsonObjects(text).reverse()) {
     try {
-      const j = JSON.parse(m[0]);
+      const j = JSON.parse(raw);
       const v = String(j.verdict || '').toLowerCase();
       if (['same', 'different', 'unsure'].includes(v)) {
         return {
@@ -108,7 +130,7 @@ function parseVerdict(content) {
           contradictions: Array.isArray(j.contradictions) ? j.contradictions.map(String).filter((c) => c.trim()) : [],
         };
       }
-    } catch { /* fall through */ }
+    } catch { /* try the next one */ }
   }
   const word = text.toLowerCase().match(/\b(same|different|unsure)\b/);
   // A bare word shows no working: it can't be a "same".
@@ -170,6 +192,7 @@ async function ask(row) {
   const out = await drydock.generate({ system: SYSTEM, prompt: buildPrompt(row), timeout: 300, ...target() });
   const parsed = parseVerdict(out.content);
   if (!parsed) throw new drydock.DrydockError('Couldn’t read the worker’s answer', { retry: 'once' });
+  state.last_call_seconds = out.elapsed_ms ? Math.round(out.elapsed_ms / 1000) : null;
   return { ...decide(parsed, row), worker: [out.worker, out.pool, out.model].filter(Boolean).join(' / ') || null };
 }
 
@@ -240,7 +263,10 @@ async function run() {
       state.failed += 1;
       consecutive += 1;
       console.warn(`[instagram] dry-dock check ${row.instagram_post_id}/${row.blog_post_id} failed:`, err.message);
-      if (err.retry === 'never' || err.retry === 'later') { state.error = err.message; return; }
+      // A timed-out or dropped call is still running on the worker. Sending
+      // the next pair would only queue behind it (and time out the same
+      // way), so anything but an unreadable answer stops the run.
+      if (err.retry !== 'once') { state.error = err.message; return; }
       if (consecutive >= MAX_CONSECUTIVE_FAILURES) { state.error = `Stopped after ${consecutive} failures in a row: ${err.message}`; return; }
     }
   }

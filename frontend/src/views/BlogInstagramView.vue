@@ -291,6 +291,7 @@ onBeforeUnmount(() => { clearTimeout(pollTimer); clearTimeout(searchTimer); });
             <template v-if="judge.same"> · {{ judge.same }} look the same</template>
             <template v-if="judge.unsure"> · {{ judge.unsure }} unsure</template>
             <template v-if="judge.last_worker"> · on {{ judge.last_worker }}</template>
+            <template v-if="judge.last_call_seconds"> · {{ judge.last_call_seconds }}s a call</template>
           </template>
           <template v-else>
             <span class="muted">{{ judge.pending }} flagged pair{{ judge.pending === 1 ? '' : 's' }} not checked by dry-dock yet.</span>

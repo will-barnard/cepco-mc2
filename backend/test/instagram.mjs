@@ -134,6 +134,9 @@ check('verdict from JSON with chatter', judge.parseVerdict('Sure! {"verdict": "S
 check('a bare "same" with no working is only unsure', judge.parseVerdict('same')?.verdict === 'unsure');
 check('verdict from a bare word', judge.parseVerdict('different')?.verdict === 'different');
 check('unreadable reply -> null', judge.parseVerdict('no idea') === null);
+const thinking = '<think>Hmm, {"verdict": "same"} would be wrong, both are just walnut cases. Same model though.</think>\n{"a_identifiers": ["{weird} brace"], "shared": [], "contradictions": [], "verdict": "different", "reason": "Only shop vocabulary in common."}';
+check('qwen3-style <think> block skipped, braces inside strings handled', judge.parseVerdict(thinking)?.verdict === 'different', judge.parseVerdict(thinking));
+check('cut-off thinking with no answer -> null', judge.parseVerdict('<think>Looking at A, serial {123} ... same') === null);
 const A = 'Fresh walnut case Stage 73, serial 14012345, for Jane';
 const B = 'Mark I Stage 73 (#14012345) in a walnut case';
 check('shared serial quote verified', judge.verifyShared([{ a: 'serial 14012345', b: '#14012345' }], A, B).length === 1);
@@ -152,6 +155,26 @@ const prompt = judge.buildPrompt({
 check('prompt has both sides, the gap, and says nothing identifies it', prompt.includes('A) Instagram post') && prompt.includes('Hello there')
   && prompt.includes('3 days apart') && prompt.includes('found NO identifier') && !prompt.includes('<p>'), prompt);
 check('system prompt says shop vocabulary is not evidence', /walnut cases, plexi lids/.test(judge.SYSTEM));
+
+// --- dry-dock client: telling a proxy cut-off from dry-dock's own timeout ---
+{
+  const http = require('http');
+  const srv = http.createServer((req, res) => {
+    res.statusCode = 504;
+    res.setHeader('Content-Type', req.url.includes('own') ? 'application/json' : 'text/html');
+    res.end(req.url.includes('own') ? '{"detail":"Generation timed out after 120s on worker macbook-coder-1."}' : '<html>504 Gateway Time-out</html>');
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const config = require('../src/config.js');
+  const drydock = require('../src/services/drydock.js');
+  Object.assign(config.drydock, { baseUrl: `http://127.0.0.1:${srv.address().port}`, apiKey: 'k' });
+  const err1 = await drydock.generate({ prompt: 'x', timeout: 5 }).catch((e) => e);
+  check('proxy 504 named as a proxy cut-off, run should stop', /by a proxy/.test(err1.message) && err1.retry === 'later' && err1.elapsedMs >= 0, err1.message);
+  config.drydock.baseUrl += '/own';
+  const err2 = await drydock.generate({ prompt: 'x', timeout: 5 }).catch((e) => e);
+  check('dry-dock’s own 504 points at GENERATE_TIMEOUT_SECONDS', /GENERATE_TIMEOUT_SECONDS/.test(err2.message), err2.message);
+  srv.close();
+}
 
 // --- zip reader ---------------------------------------------------------------
 function crc32(buf) { return zlib.crc32(buf) >>> 0; }
