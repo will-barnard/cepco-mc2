@@ -176,6 +176,54 @@ check('system prompt says shop vocabulary is not evidence', /walnut cases, plexi
   srv.close();
 }
 
+// --- dry-dock client: background (submit / poll) ------------------------------
+{
+  const http = require('http');
+  const config = require('../src/config.js');
+  const drydock = require('../src/services/drydock.js');
+  drydock.polling.intervalMs = 20;
+  let scenario = 'ok';
+  let polls = 0;
+  const srv = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => { b += c; });
+    req.on('end', () => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.method === 'POST') {
+        const body = JSON.parse(b);
+        polls = 0;
+        if (scenario === 'old') { res.end(JSON.stringify({ content: 'inline', worker: 'w', pool: 'coder', mode: body.mode })); return; }
+        res.statusCode = 202;
+        res.end(JSON.stringify({ job_id: 'j1', status: 'running', worker: 'macbook-coder-1', pool: 'coder', model: 'qwen3:32b', mode: scenario === 'nomode' ? null : body.mode, async: body.async }));
+        return;
+      }
+      polls += 1;
+      if (scenario === 'lost') { res.statusCode = 404; res.end('{"detail":"No such generate job"}'); return; }
+      if (polls < 3) { res.end('{"status":"running"}'); return; }
+      if (scenario === 'timeout') { res.end('{"status":"error","error_status":504,"error":"Generation timed out after 900s"}'); return; }
+      res.end(JSON.stringify({ status: 'done', content: '{"verdict":"different"}', worker: 'macbook-coder-1', pool: 'coder', model: 'qwen3:32b', mode: 'deep', elapsed_ms: 95000 }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  Object.assign(config.drydock, { baseUrl: `http://127.0.0.1:${srv.address().port}`, apiKey: 'k' });
+  let submitted = null;
+  const out = await drydock.generate({ prompt: 'x', mode: 'deep', background: true, timeout: 900, onSubmitted: (j) => { submitted = j; } });
+  check('background: submits, polls through running, returns the answer', out.content === '{"verdict":"different"}' && out.model === 'qwen3:32b' && polls === 3 && submitted?.job_id === 'j1', { out, polls });
+  scenario = 'timeout';
+  const e1 = await drydock.generate({ prompt: 'x', mode: 'deep', background: true }).catch((e) => e);
+  check('background: dry-dock’s own timeout points at GENERATE_ASYNC_TIMEOUT_SECONDS', /GENERATE_ASYNC_TIMEOUT_SECONDS/.test(e1.message) && e1.retry === 'later', e1.message);
+  scenario = 'lost';
+  const e2 = await drydock.generate({ prompt: 'x', mode: 'deep', background: true }).catch((e) => e);
+  check('background: a forgotten job (restart) says so', /lost track/.test(e2.message) && e2.retry === 'later', e2.message);
+  scenario = 'nomode';
+  const e3 = await drydock.generate({ prompt: 'x', mode: 'deep', background: true }).catch((e) => e);
+  check('background: mode not honoured is refused before waiting', /didn’t honour mode/.test(e3.message) && e3.retry === 'never', e3.message);
+  scenario = 'old';
+  const out2 = await drydock.generate({ prompt: 'x', mode: 'deep', background: true });
+  check('an older dry-dock without async answers inline', out2.content === 'inline', out2);
+  srv.close();
+  drydock.polling.intervalMs = 3000;
+}
+
 // --- zip reader ---------------------------------------------------------------
 function crc32(buf) { return zlib.crc32(buf) >>> 0; }
 function makeZip(files) {

@@ -23,8 +23,9 @@
  *     has to come back "same" again.
  *
  * Runs only when someone presses the button, one pair at a time, in the
- * background (the big model can take a minute a pair, and may have to
- * wait for the MacBook). Progress lives in memory; verdicts in
+ * background (the big model can take a minute or more a pair, longer cold).
+ * Each call is submitted to dry-dock and polled rather than held open, so no
+ * proxy timeout can cut it off mid-thought. Progress lives in memory; verdicts in
  * instagram_duplicate_candidates. Even "same" is advice: a person decides.
  */
 
@@ -55,6 +56,8 @@ Reply with JSON only, no other text:
 const state = {
   running: false, total: 0, done: 0, same: 0, unsure: 0, failed: 0,
   last_worker: null, last_call_seconds: null, error: null, started_at: null, finished_at: null,
+  // The call in progress: { since, worker, pool, model }.
+  current: null,
 };
 
 const htmlToText = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
@@ -189,7 +192,19 @@ function target() {
 }
 
 async function ask(row) {
-  const out = await drydock.generate({ system: SYSTEM, prompt: buildPrompt(row), timeout: 300, ...target() });
+  // In the background (submit / poll): a cold big model takes minutes, and
+  // holding a request open that long gets it cut off by a proxy.
+  const out = await drydock.generate({
+    system: SYSTEM,
+    prompt: buildPrompt(row),
+    timeout: 900,
+    background: true,
+    onSubmitted: (job) => {
+      state.current = { since: new Date().toISOString(), worker: job.worker || null, pool: job.pool || null, model: job.model || null };
+    },
+    ...target(),
+  });
+  state.current = null;
   const parsed = parseVerdict(out.content);
   if (!parsed) throw new drydock.DrydockError('Couldn’t read the worker’s answer', { retry: 'once' });
   state.last_call_seconds = out.elapsed_ms ? Math.round(out.elapsed_ms / 1000) : null;
@@ -260,6 +275,7 @@ async function run() {
       state.last_worker = r.worker || state.last_worker;
       consecutive = 0;
     } catch (err) {
+      state.current = null;
       state.failed += 1;
       consecutive += 1;
       console.warn(`[instagram] dry-dock check ${row.instagram_post_id}/${row.blog_post_id} failed:`, err.message);

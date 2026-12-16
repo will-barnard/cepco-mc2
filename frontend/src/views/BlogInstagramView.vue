@@ -216,6 +216,8 @@ const STATUS_PILL = {
 };
 const verdictPill = { same: ['red', 'dry-dock: same'], different: ['green', 'dry-dock: different'], unsure: ['amber', 'dry-dock: unsure'] };
 const judge = computed(() => status.value?.judge || null);
+// Re-rendered by each status poll (every 3s while the check runs).
+const secondsSince = (iso) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
 const counts = computed(() => status.value?.counts || {});
 const latestImports = computed(() => (status.value?.imports || []).slice(0, 4));
 
@@ -288,6 +290,7 @@ onBeforeUnmount(() => { clearTimeout(pollTimer); clearTimeout(searchTimer); });
         <div v-if="judge" class="small" style="margin-top: 4px">
           <template v-if="judge.running">
             <span class="pill violet">Checking…</span> {{ judge.done }} of {{ judge.total }} checked
+            <template v-if="judge.current"> · thinking on pair {{ judge.done + judge.failed + 1 }} for {{ secondsSince(judge.current.since) }}s<template v-if="judge.current.model"> ({{ judge.current.model }})</template></template>
             <template v-if="judge.same"> · {{ judge.same }} look the same</template>
             <template v-if="judge.unsure"> · {{ judge.unsure }} unsure</template>
             <template v-if="judge.last_worker"> · on {{ judge.last_worker }}</template>
