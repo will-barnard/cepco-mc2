@@ -117,17 +117,89 @@ function suggestTitle(caption, inst, postedAt) {
 
 // ---------------------------------------------------------------------------
 // Duplicates
+//
+// The shop builds a lot of alike instruments -- walnut cases, plexi lids, the
+// same Stage 73 again and again -- so shared wording proves nothing. A blog
+// post is only a real candidate when something IDENTIFIES the instrument on
+// both sides (an "anchor"):
+//   - the same instrument in MC2 (the caption's guess = the post's link)
+//   - the same serial number
+//   - the same nickname or owner name from MC2
+// and an anchor only counts when it's rare (a word in half the posts, like
+// the shop's own zip code, identifies nothing).
+//
+// Without an anchor a pair is flagged only when it was posted within a few
+// weeks AND reads closely alike once shop vocabulary is set aside (the same
+// job announced twice) -- and then only as "maybe", never "likely".
+//
+// Anything that contradicts rules the pair out: different serials,
+// different linked instruments, a Rhodes vs a Wurlitzer. Different years
+// mentioned (a 1974 vs a 1979; a build from 2026 vs a post from 2023) count
+// heavily against it.
 // ---------------------------------------------------------------------------
+
+const DUP_VERSION = 2;              // bump to re-score everything waiting at startup
+const TEXT_ONLY_WINDOW_DAYS = 45;   // no anchor: only "the same job announced twice"
+const TEXT_ONLY_MIN_SIMILARITY = 0.45;
+const MAX_ANCHOR_DOCS = 5;          // an "identifier" in more posts than this identifies nothing
+const MIN_SCORE = 0.2;
+const LIKELY = 0.6;                 // only reachable with an anchor
+const MAX_CANDIDATES = 3;
+const DAY = 24 * 3600 * 1000;
 
 const STOP = new Set(`the and for with this that from have has had was were are our you your its it's just
   out all new now one two get got can will what when who how here there they them their more some very
   about into over back also been than then only off but not any each much many most such even well
-  still made make making work worked working shop today week day year great good love loved thanks
-  thank check come came available instagram link bio post photo photos pic pics video more info dm`.split(/\s+/));
+  still made make making work worked working shop today week day year years great good love loved thanks
+  thank check come came available instagram link bio post photo photos pic pics video more info dm
+  full fresh another first last little nice cool awesome amazing perfect lovely right left side inside`.split(/\s+/));
 
+// What the shop builds and says again and again: never evidence of anything.
+const SHOP_VOCAB = new Set(`walnut oak maple cherry mahogany birch ash ebony rosewood teak veneer wood wooden hardwood
+  plexi plexiglass acrylic lucite lid lids top tops case cases cabinet cabinets tolex vinyl leather naugahyde
+  finish finished refinish refinished lacquer oil oiled stain stained paint painted color colour colors colours
+  black white red blue green cream orange yellow purple pink brown grey gray silver gold chrome sparkle tan
+  custom shop build built builds building restored restoration restorations restore restoring refurb refurbished
+  rebuilt rebuild overhaul overhauled serviced service setup regulated regulation voiced voicing tuned tuning
+  rhodes fender wurlitzer wurli wurly hohner clavinet clav pianet mellotron piano pianos keyboard keyboards
+  electric vintage classic original mark mk1 mk2 mk5 mk7 mk8 stage suitcase student bass seventy eighty
+  54 61 64 66 73 88 112 200a 200 140 140b 120 145 206 207 214 270 d6 e7 clavinet
+  harp tines tine hammer hammers tips grommets dampers damper keys key keybed action pickups pickup preamp
+  amp amps speaker speakers legs leg stand stands pedal pedals sustain bench lamp nameplate rail bars bar tonebar
+  tonebars reeds reed cover covers handles latches casters tremolo vibrato knobs
+  sounds sound sounding playing play plays tone tones gig gigs studio ready ship shipping shipped sale sold order
+  orders customer customers client clients home headed heading going went beautiful gorgeous stunning killer sweet`.split(/\s+/));
+
+const FAMILY_WORDS = {
+  rhodes: 'rhodes', fender: 'rhodes', wurlitzer: 'wurlitzer', wurli: 'wurlitzer', wurly: 'wurlitzer',
+  clavinet: 'hohner', clav: 'hohner', pianet: 'hohner', hohner: 'hohner', mellotron: 'mellotron', yamaha: 'yamaha',
+};
+const YEAR_RE = /\b(19[5-9]\d|20[0-3]\d)\b/g;
+// Serial-shaped: five or more digits, maybe a letter or two in front/behind.
+const SERIAL_RE = /\b[a-z]{0,2}\d{5,}[a-z]?\b/gi;
+
+/** Words that could say something specific: no stopwords, shop vocabulary or bare years. */
 function tokenize(text) {
   return normText(text).trim().split(' ')
-    .filter((w) => w && !STOP.has(w) && (w.length >= 3 || /\d/.test(w)));
+    .filter((w) => w && !STOP.has(w) && !SHOP_VOCAB.has(w) && !/^(19|20)\d\d$/.test(w)
+      && (w.length >= 3 || /\d/.test(w)));
+}
+
+/**
+ * What identifies the instrument in a piece of text. `names` are MC2's
+ * nicknames and owner names, normalised ({ phrase: ' big red ', label }).
+ */
+function identity(text, names) {
+  const raw = String(text || '');
+  const hay = normText(raw);
+  const families = new Set();
+  for (const w of hay.trim().split(' ')) if (FAMILY_WORDS[w]) families.add(FAMILY_WORDS[w]);
+  return {
+    serials: new Set((raw.match(SERIAL_RE) || []).map((s) => s.toLowerCase())),
+    years: new Set(raw.match(YEAR_RE) || []),
+    families,
+    names: new Set(names.filter((n) => hay.includes(n.phrase)).map((n) => n.label)),
+  };
 }
 
 function vector(tokens, idf) {
@@ -151,24 +223,39 @@ function cosine(a, b) {
   return dot / (a.norm * b.norm);
 }
 
-const DAY = 24 * 3600 * 1000;
-const MIN_SCORE = 0.2;    // below this it isn't worth anyone's look
-const LIKELY = 0.5;       // shown as "Likely already on the blog"
-const MAX_CANDIDATES = 3;
+const intersect = (a, b) => [...a].filter((x) => b.has(x));
+
+function gapText(days) {
+  if (days < 1) return 'Posted the same day';
+  if (days < 60) { const d = Math.round(days); return `Posted ${d} day${d === 1 ? '' : 's'} apart`; }
+  if (days < 365) return `Posted ${Math.round(days / 30)} months apart`;
+  const y = Math.round((days / 365) * 10) / 10;
+  return `Posted ${y} years apart`;
+}
 
 /**
- * igPosts:   [{ id, caption, posted_at, suggested_instrument_id, instrument_nickname }]
- * blogPosts: [{ id, title, tags, text, date, instrument_id, instrument_nickname }]
- * -> Map(instagram post id -> [{ blog_post_id, score (0-1), reasons }]), best first.
+ * igPosts:   [{ id, caption, posted_at, suggested_instrument_id }]
+ * blogPosts: [{ id, title, tags, text, date, instrument_id }]
+ * names:     MC2 nicknames / owner names ({ phrase, label }), see identityNames()
+ * -> Map(instagram post id -> [{ blog_post_id, score, reasons, anchors, conflicts }]), best first.
  */
-function scoreDuplicates(igPosts, blogPosts) {
-  const igDocs = igPosts.map((p) => tokenize(
-    `${ig.cleanCaption(p.caption)} ${ig.hashtags(p.caption).join(' ')} ${p.instrument_nickname || ''}`,
-  ));
-  // Title twice: it's the densest description a blog post has.
-  const blogDocs = blogPosts.map((b) => tokenize(
-    `${b.title} ${b.title} ${(b.tags || []).join(' ')} ${b.instrument_nickname || ''} ${String(b.text || '').slice(0, 4000)}`,
-  ));
+function scoreDuplicates(igPosts, blogPosts, { names = [] } = {}) {
+  const igText = igPosts.map((p) => `${p.caption || ''} ${ig.hashtags(p.caption).join(' ')}`);
+  const blogText = blogPosts.map((b) => `${b.title || ''}\n${(b.tags || []).join(' ')}\n${String(b.text || '').slice(0, 6000)}`);
+  const igIds = igText.map((t) => identity(t, names));
+  const blogIds = blogText.map((t) => identity(t, names));
+
+  // How many posts each would-be identifier turns up in.
+  const seen = new Map();
+  for (const id of [...igIds, ...blogIds]) {
+    for (const k of [...id.serials].map((s) => `s:${s}`).concat([...id.names].map((n) => `n:${n}`))) {
+      seen.set(k, (seen.get(k) || 0) + 1);
+    }
+  }
+  const rare = (k) => (seen.get(k) || 0) <= MAX_ANCHOR_DOCS;
+
+  const igDocs = igText.map((t) => tokenize(ig.cleanCaption(t)));
+  const blogDocs = blogText.map((t) => tokenize(t));
   const all = [...igDocs, ...blogDocs];
   const df = new Map();
   for (const d of all) for (const t of new Set(d)) df.set(t, (df.get(t) || 0) + 1);
@@ -179,28 +266,48 @@ function scoreDuplicates(igPosts, blogPosts) {
   const out = new Map();
   igPosts.forEach((p, i) => {
     const pv = vector(igDocs[i], idf);
+    const pid = igIds[i];
     const posted = new Date(p.posted_at).getTime();
     const found = [];
     blogPosts.forEach((b, j) => {
-      const reasons = [];
-      let score = cosine(pv, blogVecs[j]);
-      if (p.suggested_instrument_id && p.suggested_instrument_id === b.instrument_id) {
-        score += 0.4;
-        reasons.push('Same instrument');
+      const bid = blogIds[j];
+      // Ruled out outright.
+      if (p.suggested_instrument_id && b.instrument_id && p.suggested_instrument_id !== b.instrument_id) return;
+      if (pid.serials.size && bid.serials.size && !intersect(pid.serials, bid.serials).length) return;
+      if (pid.families.size && bid.families.size && !intersect(pid.families, bid.families).length) return;
+
+      const anchors = [];
+      if (p.suggested_instrument_id && p.suggested_instrument_id === b.instrument_id) anchors.push('Same instrument in MC2');
+      for (const s of intersect(pid.serials, bid.serials)) if (rare(`s:${s}`)) anchors.push(`Same serial ${s.toUpperCase()}`);
+      for (const n of intersect(pid.names, bid.names)) if (rare(`n:${n}`)) anchors.push(`Both name “${n}”`);
+
+      const conflicts = [];
+      if (pid.years.size && bid.years.size && !intersect(pid.years, bid.years).length) {
+        conflicts.push(`Different years mentioned (${[...pid.years].join('/')} vs ${[...bid.years].join('/')})`);
       }
-      if (b.date) {
-        const days = Math.abs(posted - new Date(b.date).getTime()) / DAY;
-        if (days <= 14) {
-          score += 0.15;
-          const d = Math.round(days);
-          reasons.push(d < 1 ? 'Posted the same day' : `Posted ${d} day${d === 1 ? '' : 's'} apart`);
-        } else if (days <= 60) score += 0.05;
+      const days = b.date ? Math.abs(posted - new Date(b.date).getTime()) / DAY : Infinity;
+      const sim = cosine(pv, blogVecs[j]);
+      const reasons = [];
+
+      let score;
+      if (anchors.length) {
+        score = 0.6 + 0.3 * sim + (days <= 30 ? 0.1 : 0);
+        if (conflicts.length) score -= 0.25;
+        if (days > 365) { score -= 0.2; reasons.push('Far apart — may be a later job on the same instrument'); }
+      } else {
+        // Nothing identifies it: only the same job announced twice, close together.
+        if (conflicts.length || days > TEXT_ONLY_WINDOW_DAYS || sim < TEXT_ONLY_MIN_SIMILARITY) return;
+        score = Math.min(LIKELY - 0.15, sim * 0.8);
+        reasons.push('Nothing identifies the same instrument — similar wording, posted close together');
       }
       if (score < MIN_SCORE) return;
+      if (Number.isFinite(days)) reasons.push(gapText(days));
       const shared = [...pv.v.keys()].filter((t) => blogVecs[j].v.has(t))
         .sort((x, y) => idf.get(y) - idf.get(x)).slice(0, 4);
       if (shared.length) reasons.push(`Both mention ${shared.map((t) => `“${t}”`).join(', ')}`);
-      found.push({ blog_post_id: b.id, score: Math.min(1, Math.round(score * 100) / 100), reasons });
+      found.push({
+        blog_post_id: b.id, score: Math.max(0, Math.min(1, Math.round(score * 100) / 100)), reasons, anchors, conflicts,
+      });
     });
     found.sort((x, y) => y.score - x.score);
     out.set(p.id, found.slice(0, MAX_CANDIDATES));
@@ -259,27 +366,48 @@ async function refreshSuggestions(ids = null) {
   return rows.length;
 }
 
+/** MC2's nicknames and owner names, as identifiers to look for in text. */
+async function identityNames() {
+  const { rows } = await query(
+    `SELECT nickname AS name, 'nickname' AS kind FROM instruments WHERE nickname IS NOT NULL
+     UNION SELECT name, 'customer' FROM customers WHERE name IS NOT NULL`,
+  );
+  const out = new Map();
+  for (const { name, kind } of rows) {
+    const phrase = normText(name);
+    const words = phrase.trim().split(' ').filter(Boolean);
+    if (phrase.trim().length < 4) continue;
+    if (words.length === 1) {
+      // A one-word owner name ("Dave") identifies no one; a one-word nickname
+      // ("Bertha") does, unless it's a word captions use anyway ("Red").
+      if (kind === 'customer') continue;
+      if (GENERIC_NAMES.has(words[0]) || SHOP_VOCAB.has(words[0]) || STOP.has(words[0])) continue;
+    }
+    if (!out.has(phrase)) out.set(phrase, { phrase, label: String(name).trim() });
+  }
+  return [...out.values()];
+}
+
 /**
  * Re-score every post still waiting (new or errored) against the whole
  * blog. Pulls from Shopify first so migrated posts' text is current; a
  * Shopify hiccup just means scoring against what MC2 already has. Keeps
- * every candidate a person or dry-dock has ruled on.
+ * every candidate a person has ruled on; a candidate whose evidence changed
+ * loses dry-dock's old verdict so it gets checked again.
  */
 async function refreshDuplicates({ sync = true } = {}) {
   if (sync) await syncBlog();
   const { rows: igRows } = await query(
-    `SELECT p.id, p.caption, p.posted_at, p.suggested_instrument_id, i.nickname AS instrument_nickname
-       FROM instagram_posts p LEFT JOIN instruments i ON i.id = p.suggested_instrument_id
-      WHERE p.status IN ('new', 'error')`,
+    `SELECT p.id, p.caption, p.posted_at, p.suggested_instrument_id
+       FROM instagram_posts p WHERE p.status IN ('new', 'error')`,
   );
   if (!igRows.length) return { checked: 0, flagged: 0 };
   const { rows: blogRows } = await query(
     `SELECT b.id, b.title, b.tags, COALESCE(NULLIF(b.body_text, ''), b.body_plain) AS text,
-            COALESCE(b.published_at, b.dated_as_of, b.created_at) AS date,
-            b.instrument_id, i.nickname AS instrument_nickname
-       FROM blog_posts b LEFT JOIN instruments i ON i.id = b.instrument_id`,
+            COALESCE(b.published_at, b.dated_as_of, b.created_at) AS date, b.instrument_id
+       FROM blog_posts b`,
   );
-  const scored = scoreDuplicates(igRows, blogRows);
+  const scored = scoreDuplicates(igRows, blogRows, { names: await identityNames() });
   let flagged = 0;
   await withTransaction(async (client) => {
     for (const p of igRows) {
@@ -288,31 +416,51 @@ async function refreshDuplicates({ sync = true } = {}) {
       // eslint-disable-next-line no-await-in-loop
       await client.query(
         `DELETE FROM instagram_duplicate_candidates
-          WHERE instagram_post_id = $1 AND verdict IS NULL AND NOT dismissed AND NOT (blog_post_id = ANY($2))`,
+          WHERE instagram_post_id = $1 AND NOT dismissed AND NOT (blog_post_id = ANY($2))`,
         [p.id, list.map((c) => c.blog_post_id)],
       );
       for (const c of list) {
         // eslint-disable-next-line no-await-in-loop
         await client.query(
-          `INSERT INTO instagram_duplicate_candidates (instagram_post_id, blog_post_id, score, reasons)
-           VALUES ($1, $2, $3, $4)
-           ON CONFLICT (instagram_post_id, blog_post_id) DO UPDATE SET score = EXCLUDED.score, reasons = EXCLUDED.reasons`,
-          [p.id, c.blog_post_id, c.score, c.reasons],
+          `INSERT INTO instagram_duplicate_candidates (instagram_post_id, blog_post_id, score, reasons, anchors, conflicts)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (instagram_post_id, blog_post_id) DO UPDATE SET
+             score = EXCLUDED.score, reasons = EXCLUDED.reasons, anchors = EXCLUDED.anchors, conflicts = EXCLUDED.conflicts,
+             verdict = CASE WHEN instagram_duplicate_candidates.anchors IS DISTINCT FROM EXCLUDED.anchors
+                              OR instagram_duplicate_candidates.conflicts IS DISTINCT FROM EXCLUDED.conflicts
+                            THEN NULL ELSE instagram_duplicate_candidates.verdict END`,
+          [p.id, c.blog_post_id, c.score, c.reasons, c.anchors, c.conflicts],
         );
       }
     }
+    await client.query('UPDATE instagram_posts SET dup_version = $2 WHERE id = ANY($1)', [igRows.map((r) => r.id), DUP_VERSION]);
   });
   return { checked: igRows.length, flagged };
+}
+
+/** At startup: re-score in the background if the rules changed since the last scoring. */
+async function recheckIfStale() {
+  const { rows: [r] } = await query(
+    "SELECT count(*)::int AS n FROM instagram_posts WHERE status IN ('new', 'error') AND dup_version < $1",
+    [DUP_VERSION],
+  );
+  if (r.n) {
+    const out = await refreshDuplicates();
+    console.log(`[instagram] re-scored ${out.checked} posts against the blog (rules v${DUP_VERSION}); ${out.flagged} flagged`);
+  }
 }
 
 module.exports = {
   LIKELY,
   normText,
+  tokenize,
+  identity,
   suggestInstrument,
   suggestTags,
   suggestTitle,
   scoreDuplicates,
   refreshSuggestions,
   refreshDuplicates,
+  recheckIfStale,
   syncBlog,
 };

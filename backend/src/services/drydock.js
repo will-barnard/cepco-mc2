@@ -9,8 +9,13 @@
  *   - It blocks until a worker answers -- seconds to tens of seconds, capped
  *     at the server's GENERATE_TIMEOUT_SECONDS (120 by default) whatever
  *     `timeout` asks for. Never call it in a request a person is waiting on.
- *   - No `pool` is sent: unpinned, dry-dock falls back to the always-on Mac
- *     mini when the MacBook is asleep.
+ *   - Unpinned (no mode/pool), dry-dock auto-picks starting with the
+ *     `researcher` pool -- the always-on Mac mini and its small model. Good
+ *     for availability, not for judgment: careful work asks for
+ *     `mode: 'deep'` (Pilot's Thoughtful model), which waits for that
+ *     machine instead.
+ *   - Every call runs at the worker's chat temperature (0.7), so answers
+ *     vary from run to run -- worth asking twice when it matters.
  *   - The response's `model` echoes what was asked for; `worker` and `pool`
  *     say where it actually ran, so those are what get recorded.
  *
@@ -32,7 +37,7 @@ class DrydockError extends Error {
 
 const configured = () => !!(config.drydock.baseUrl && config.drydock.apiKey);
 
-async function generate({ system, prompt, timeout = 120 }) {
+async function generate({ system, prompt, timeout = 120, mode = null, pool = null, model = null }) {
   if (!configured()) {
     throw new DrydockError('dry-dock isn’t connected on this server (DRYDOCK_BASE_URL / DRYDOCK_API_KEY)', { retry: 'never' });
   }
@@ -41,7 +46,9 @@ async function generate({ system, prompt, timeout = 120 }) {
     res = await fetch(`${config.drydock.baseUrl}/api/v1/generate`, {
       method: 'POST',
       headers: { 'X-API-Key': config.drydock.apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ system, prompt, timeout }),
+      body: JSON.stringify({
+        system, prompt, timeout, ...(mode ? { mode } : {}), ...(pool ? { pool } : {}), ...(model ? { model } : {}),
+      }),
       // A little past the server's own cap, so its 504 arrives first.
       signal: AbortSignal.timeout((timeout + 30) * 1000),
     });
@@ -52,14 +59,24 @@ async function generate({ system, prompt, timeout = 120 }) {
   try { body = await res.json(); } catch { /* not JSON */ }
   if (res.ok) {
     if (!body || typeof body.content !== 'string') throw new DrydockError('dry-dock sent back something unexpected', { status: res.status, retry: 'once' });
-    return { content: body.content, worker: body.worker || null, pool: body.pool || null, elapsed_ms: body.elapsed_ms ?? null };
+    // An older dry-dock ignores `mode` and quietly answers from whatever it
+    // auto-picks -- exactly what asking for 'deep' is meant to avoid.
+    if (mode && body.mode !== mode) {
+      throw new DrydockError(`dry-dock didn’t honour mode “${mode}” — it needs the update that adds mode to /api/v1/generate`, { status: res.status, retry: 'never' });
+    }
+    return {
+      content: body.content, worker: body.worker || null, pool: body.pool || null, model: body.model || null,
+      mode: body.mode || null, elapsed_ms: body.elapsed_ms ?? null,
+    };
   }
   const detail = body && (body.detail || body.error);
   const msg = typeof detail === 'string' ? detail : null;
   if (res.status === 401) throw new DrydockError('dry-dock rejected MC2’s API key', { status: 401, retry: 'never' });
   if (res.status === 422) throw new DrydockError(`dry-dock refused the request${msg ? `: ${msg}` : ''}`, { status: 422, retry: 'never' });
   if (res.status === 503) throw new DrydockError(`No dry-dock worker is online right now${msg ? ` (${msg})` : ''}`, { status: 503, retry: 'later' });
-  if (res.status === 504) throw new DrydockError('The dry-dock worker ran out of time', { status: 504, retry: 'once' });
+  if (res.status === 504) {
+    throw new DrydockError('The dry-dock worker ran out of time (the big model may need dry-dock’s GENERATE_TIMEOUT_SECONDS raised)', { status: 504, retry: 'once' });
+  }
   throw new DrydockError(`dry-dock error (HTTP ${res.status})${msg ? `: ${msg}` : ''}`, { status: res.status, retry: 'once' });
 }
 

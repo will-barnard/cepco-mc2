@@ -280,13 +280,16 @@ onBeforeUnmount(() => { clearTimeout(pollTimer); clearTimeout(searchTimer); });
       <div>
         <strong>Already on the blog?</strong>
         <span class="muted small">
-          MC2 compares each post with every blog post (words, instrument, date).
-          dry-dock can then read each flagged pair and say whether it's the same instrument.
+          A post is only flagged “likely” when something identifies the same instrument on both sides —
+          the instrument in MC2, a serial, a nickname or owner. Shared wording (walnut case, plexi lid, Stage 73)
+          doesn't count. dry-dock<template v-if="judge?.target"> ({{ judge.target }})</template> can then read each flagged pair;
+          it has to show what both posts share, and a “same” is checked twice.
         </span>
         <div v-if="judge" class="small" style="margin-top: 4px">
           <template v-if="judge.running">
             <span class="pill violet">Checking…</span> {{ judge.done }} of {{ judge.total }} checked
             <template v-if="judge.same"> · {{ judge.same }} look the same</template>
+            <template v-if="judge.unsure"> · {{ judge.unsure }} unsure</template>
             <template v-if="judge.last_worker"> · on {{ judge.last_worker }}</template>
           </template>
           <template v-else>
@@ -412,10 +415,14 @@ onBeforeUnmount(() => { clearTimeout(pollTimer); clearTimeout(searchTimer); });
                     <RouterLink :to="`/blog/${c.blog_post_id}`" target="_blank">{{ c.title }}</RouterLink>
                     <span class="muted"> · {{ c.is_draft ? 'draft' : fmtDate(c.date) }}<template v-if="c.from_old_site"> · old site</template></span>
                   </div>
+                  <div v-if="c.anchors.length" class="ig-evidence">Identifies it: {{ c.anchors.join(' · ') }}</div>
+                  <div v-if="c.conflicts.length" class="ig-conflict">Against it: {{ c.conflicts.join(' · ') }}</div>
                   <div class="muted">{{ c.reasons.join(' · ') }}</div>
                   <div v-if="c.verdict">
                     <span :class="['pill', verdictPill[c.verdict][0]]">{{ verdictPill[c.verdict][1] }}</span>
                     <span class="muted"> {{ c.verdict_reason }}</span>
+                    <div v-if="c.evidence?.length" class="ig-evidence">dry-dock pointed to: {{ c.evidence.join(' · ') }}</div>
+                    <div v-if="c.verdict_worker" class="muted" style="font-size: 11px">{{ c.verdict_worker }}</div>
                   </div>
                 </div>
                 <div class="ig-dupe-actions">
@@ -484,5 +491,7 @@ onBeforeUnmount(() => { clearTimeout(pollTimer); clearTimeout(searchTimer); });
 .ig-dupe-thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; flex: none; }
 .ig-dupe-actions { display: flex; gap: 6px; flex: none; }
 .ig-actions { display: flex; gap: 6px; }
+.ig-evidence { color: var(--green); }
+.ig-conflict { color: var(--amber); }
 .btn.disabled { opacity: 0.5; pointer-events: none; }
 </style>

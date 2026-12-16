@@ -166,7 +166,7 @@ router.get('/posts', asyncHandler(async (req, res) => {
               b.featured_image_url, b.managed
          FROM instagram_duplicate_candidates c JOIN blog_posts b ON b.id = c.blog_post_id
         WHERE c.instagram_post_id = ANY($1)
-        ORDER BY (c.verdict = 'same') DESC NULLS LAST, c.score DESC`,
+        ORDER BY (c.verdict = 'same') DESC NULLS LAST, cardinality(c.anchors) DESC, c.score DESC`,
       [ids],
     ) : { rows: [] },
   ]);
@@ -209,8 +209,13 @@ router.get('/posts', asyncHandler(async (req, res) => {
         from_old_site: !c.managed,
         thumb: c.featured_image_url,
         score: c.score,
-        likely: c.score >= match.LIKELY,
+        // "Likely" needs something identifying on both sides (or dry-dock's
+        // checked "same"); similar wording alone is only ever "maybe".
+        likely: c.verdict === 'same' || (c.anchors.length > 0 && c.score >= match.LIKELY),
         reasons: c.reasons,
+        anchors: c.anchors,
+        conflicts: c.conflicts,
+        evidence: c.evidence,
         verdict: c.verdict,
         verdict_reason: c.verdict_reason,
         verdict_worker: c.verdict_worker,

@@ -67,6 +67,11 @@ services:
       # (optional -- without it that one button says it isn't connected).
       DRYDOCK_BASE_URL: ${DRYDOCK_BASE_URL:-}
       DRYDOCK_API_KEY: ${DRYDOCK_API_KEY:-}
+      # Which dry-dock brain judges duplicates: Pilot's "deep" (Thoughtful)
+      # mode by default; pin a pool/model instead if needed.
+      DRYDOCK_JUDGE_MODE: ${DRYDOCK_JUDGE_MODE:-deep}
+      DRYDOCK_JUDGE_POOL: ${DRYDOCK_JUDGE_POOL:-}
+      DRYDOCK_JUDGE_MODEL: ${DRYDOCK_JUDGE_MODEL:-}
       # Instagram export zips are saved here while they're read (a full
       # export can be a few GB, more than the container's own disk may want).
       UPLOAD_TMP_DIR: /data/uploads/tmp

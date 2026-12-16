@@ -87,31 +87,71 @@ check('title from instrument', match.suggestTitle('x', instruments[0], '2022-03-
 check('title falls back to a date', match.suggestTitle('#rhodes', null, '2022-03-11T18:00:00Z').startsWith('From the shop — March 11, 2022'));
 
 // --- duplicates ---------------------------------------------------------------
-const igPosts = [
-  { id: 10, caption: 'Big Red is back! Fresh tolex, new tines and a full harp rebuild. #rhodes', posted_at: '2022-03-11T12:00:00Z', suggested_instrument_id: 1, instrument_nickname: 'Big Red' },
-  { id: 11, caption: 'Our new Wurlitzer 200A amp board kits are in stock', posted_at: '2024-06-01T12:00:00Z', suggested_instrument_id: null },
-];
+const names = [{ phrase: ' big red ', label: 'Big Red' }, { phrase: ' jane smith ', label: 'Jane Smith' }];
 const blogPosts = [
-  { id: 100, title: 'Big Red: a 1974 Rhodes Stage 73 gets new tolex', tags: ['Rhodes'], text: 'Tolex, tines and a harp rebuild for Big Red.', date: '2022-03-14T12:00:00Z', instrument_id: 1, instrument_nickname: 'Big Red' },
+  { id: 100, title: 'Big Red: a 1974 Rhodes Stage 73 gets new tolex', tags: ['Rhodes'], text: 'Tolex, tines and a harp rebuild for Big Red.', date: '2022-03-14T12:00:00Z', instrument_id: 1 },
   { id: 101, title: 'Clavinet D6 restoration', tags: ['Hohner'], text: 'New hammer tips and strings on a Clavinet D6.', date: '2021-01-01T12:00:00Z', instrument_id: null },
-  { id: 102, title: 'Rhodes Mark II tune-up', tags: ['Rhodes'], text: 'Tines voiced and a new damper felt set.', date: '2019-05-01T12:00:00Z', instrument_id: null },
+  { id: 102, title: 'Walnut case Rhodes Stage 73 with a plexi lid', tags: ['Rhodes', 'Custom Shop'], text: 'Another walnut case build with a smoked plexi lid, custom tolex and a fully restored harp. Ready to ship.', date: '2023-05-01T12:00:00Z', instrument_id: null },
+  { id: 103, title: 'Wurlitzer 200A serial 102345 for Jane Smith', tags: ['Wurlitzer'], text: 'Reeds, amp recap.', date: '2020-02-01T12:00:00Z', instrument_id: null },
+  { id: 104, title: 'Mark I Stage 73 serial 14012345', tags: ['Rhodes'], text: 'Full restoration.', date: '2022-06-01T12:00:00Z', instrument_id: null },
 ];
-const scored = match.scoreDuplicates(igPosts, blogPosts);
+const igPosts = [
+  // Anchored by the linked instrument and the nickname.
+  { id: 10, caption: 'Big Red is back! Fresh tolex, new tines and a full harp rebuild. #rhodes', posted_at: '2022-03-11T12:00:00Z', suggested_instrument_id: 1 },
+  // The reported problem: a 2026 walnut/plexi build vs a 2023 walnut/plexi post.
+  { id: 11, caption: 'Fresh out of the Custom Shop: walnut case Stage 73 with a smoked plexi lid. Built 2026. #rhodes #walnut', posted_at: '2026-11-20T12:00:00Z', suggested_instrument_id: null },
+  // Same wording, same month as 102 -- but still nothing identifying: "maybe" at most.
+  { id: 12, caption: 'Another walnut case build with a smoked plexi lid, custom tolex and a fully restored harp, headed to Nashville for Matilda', posted_at: '2023-05-03T12:00:00Z', suggested_instrument_id: null },
+  // Same serial years later: flagged, but as maybe a later job.
+  { id: 13, caption: 'Wurlitzer 200A #102345 back in for new reeds', posted_at: '2025-08-01T12:00:00Z', suggested_instrument_id: null },
+  // Different serial from 104: ruled out.
+  { id: 14, caption: 'Mark I Stage 73, serial 14099999, full restoration', posted_at: '2022-06-02T12:00:00Z', suggested_instrument_id: null },
+  // A Wurlitzer can't be the Rhodes post.
+  { id: 15, caption: 'Wurlitzer 200A with Big Red vibes', posted_at: '2022-03-12T12:00:00Z', suggested_instrument_id: null },
+];
+const scored = match.scoreDuplicates(igPosts, blogPosts, { names });
+const ids = (id) => (scored.get(id) || []).map((c) => c.blog_post_id);
 const s10 = scored.get(10);
-check('the real duplicate ranks first and is "likely"', s10[0]?.blog_post_id === 100 && s10[0].score >= match.LIKELY, s10);
-check('reasons say why', s10[0].reasons.includes('Same instrument') && s10[0].reasons.some((r) => r.startsWith('Posted 3 days')), s10[0].reasons);
-check('an unrelated post is not flagged', !(scored.get(11) || []).some((c) => c.blog_post_id === 101), scored.get(11));
+check('anchored duplicate ranks first and is likely', s10[0]?.blog_post_id === 100 && s10[0].score >= match.LIKELY, s10);
+check('anchors listed', s10[0].anchors.includes('Same instrument in MC2') && s10[0].anchors.includes('Both name “Big Red”'), s10[0].anchors);
+check('walnut/plexi 2026 build does NOT match the 2023 walnut/plexi post', !ids(11).length, scored.get(11));
+const s12 = (scored.get(12) || []).find((c) => c.blog_post_id === 102);
+check('same wording a few days apart: only a maybe, says nothing identifies it', s12 && s12.score < match.LIKELY && !s12.anchors.length
+  && s12.reasons[0].startsWith('Nothing identifies'), scored.get(12));
+const s13 = (scored.get(13) || []).find((c) => c.blog_post_id === 103);
+check('same serial years later: flagged as maybe a later job', s13 && s13.anchors.includes('Same serial 102345')
+  && s13.reasons.some((r) => r.startsWith('Far apart')), scored.get(13));
+check('different serials rule it out', !ids(14).includes(104), scored.get(14));
+check('Wurlitzer vs Rhodes rules it out, even with a shared name', !ids(15).includes(100), scored.get(15));
+// An "identifier" in lots of posts (the shop's zip code) identifies nothing.
+const zipBlog = Array.from({ length: 8 }, (_, k) => ({ id: 200 + k, title: `Post ${k}`, tags: [], text: `Visit us, Chicago IL 60622. Item ${k}`, date: '2024-01-01', instrument_id: null }));
+const zipScored = match.scoreDuplicates([{ id: 20, caption: 'Open house Saturday, Chicago IL 60622', posted_at: '2025-06-01', suggested_instrument_id: null }], zipBlog, { names });
+check('a common number is not an anchor', !(zipScored.get(20) || []).some((c) => c.anchors.length), zipScored.get(20));
+check('shop vocabulary carries no weight', match.tokenize('Walnut case Stage 73 plexi lid custom tolex 1974').length === 0, match.tokenize('Walnut case Stage 73 plexi lid custom tolex 1974'));
 
 // --- dry-dock replies ---------------------------------------------------------
-check('verdict from JSON with chatter', JSON.stringify(judge.parseVerdict('Sure! {"verdict": "Same", "reason": "Same serial."} Hope that helps'))
-  === JSON.stringify({ verdict: 'same', reason: 'Same serial.' }));
+check('verdict from JSON with chatter', judge.parseVerdict('Sure! {"verdict": "Same", "reason": "Same serial.", "shared": [], "contradictions": []} Hope that helps')?.verdict === 'same');
+check('a bare "same" with no working is only unsure', judge.parseVerdict('same')?.verdict === 'unsure');
 check('verdict from a bare word', judge.parseVerdict('different')?.verdict === 'different');
 check('unreadable reply -> null', judge.parseVerdict('no idea') === null);
+const A = 'Fresh walnut case Stage 73, serial 14012345, for Jane';
+const B = 'Mark I Stage 73 (#14012345) in a walnut case';
+check('shared serial quote verified', judge.verifyShared([{ a: 'serial 14012345', b: '#14012345' }], A, B).length === 1);
+check('shop vocabulary quote rejected', judge.verifyShared([{ a: 'walnut case', b: 'walnut case' }], A, B).length === 0);
+check('a nickname MC2 matched on both sides counts', judge.verifyShared([{ a: 'Big Red', b: 'Big Red' }], 'Big Red is back', 'Big Red gets tolex', ['Big Red']).length === 1);
+check('made-up quote rejected', judge.verifyShared([{ a: 'Big Red', b: 'Big Red' }], A, B).length === 0);
+const row = { caption: 'New walnut case Stage 73 with plexi lid', blog_title: 'Walnut case Stage 73', blog_text: 'With a plexi lid.', anchors: [], conflicts: [] };
+const d1 = judge.decide({ verdict: 'same', reason: 'Both walnut', shared: [{ a: 'walnut case', b: 'Walnut case' }], contradictions: [] }, row);
+check('"same" with only shop vocabulary becomes unsure', d1.verdict === 'unsure' && !d1.evidence.length, d1);
+const d2 = judge.decide({ verdict: 'same', reason: 'x', shared: [], contradictions: ['different years'] }, { ...row, anchors: ['Same serial 1'] });
+check('"same" with a contradiction becomes unsure', d2.verdict === 'unsure', d2);
 const prompt = judge.buildPrompt({
   caption: cap, posted_at: '2022-03-11', instrument_label: '1974 Mark I “Big Red”', blog_title: 'Big Red', blog_tags: ['Rhodes'],
-  blog_text: '<p>Hello <b>there</b></p>', blog_date: '2022-03-14', blog_instrument_label: null,
+  blog_text: '<p>Hello <b>there</b></p>', blog_date: '2022-03-14', blog_instrument_label: null, anchors: [], conflicts: [],
 });
-check('prompt has both sides, HTML stripped', prompt.includes('A) Instagram post') && prompt.includes('Text: Hello there') && !prompt.includes('<p>'), prompt);
+check('prompt has both sides, the gap, and says nothing identifies it', prompt.includes('A) Instagram post') && prompt.includes('Hello there')
+  && prompt.includes('3 days apart') && prompt.includes('found NO identifier') && !prompt.includes('<p>'), prompt);
+check('system prompt says shop vocabulary is not evidence', /walnut cases, plexi lids/.test(judge.SYSTEM));
 
 // --- zip reader ---------------------------------------------------------------
 function crc32(buf) { return zlib.crc32(buf) >>> 0; }

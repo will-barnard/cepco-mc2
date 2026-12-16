@@ -105,6 +105,8 @@ async function start() {
   // marked as such, and queued drafts carry on.
   instagramImport.markInterrupted().catch((err) => console.error('[instagram]', err.message));
   instagramDrafts.start();
+  // Duplicate rules changed since waiting posts were last scored: re-score.
+  require('./services/instagramMatch').recheckIfStale().catch((err) => console.error('[instagram] re-check:', err.message));
   // Retries for Shopify order steps that failed, runs a restart cut off,
   // and Xero notes waiting on a customer link (services/shopifyOrders.js).
   shopifyOrders.start();

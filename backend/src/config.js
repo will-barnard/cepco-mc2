@@ -103,6 +103,12 @@ const config = {
   drydock: {
     baseUrl: (process.env.DRYDOCK_BASE_URL || '').replace(/\/$/, ''),
     apiKey: process.env.DRYDOCK_API_KEY || '',
+    // Where the duplicate check runs. 'deep' = Pilot's Thoughtful mode (the
+    // big model, set on dry-dock's Pilot settings page); needs a dry-dock
+    // that takes `mode` on /api/v1/generate. A pool/model pin wins over it.
+    judgeMode: process.env.DRYDOCK_JUDGE_MODE === undefined ? 'deep' : process.env.DRYDOCK_JUDGE_MODE,
+    judgePool: process.env.DRYDOCK_JUDGE_POOL || '',
+    judgeModel: process.env.DRYDOCK_JUDGE_MODEL || '',
   },
 };
 
