@@ -82,13 +82,25 @@ function onKeydown(event) {
 // too. Closing outright is simpler and less error-prone than re-tracking
 // the button's position live, and matches how a click outside already
 // handles "this popover's anchor is no longer where it opened."
+//
+// Desktop only (Dec 2026 fix): in the stacked mobile nav the menu is a
+// plain in-flow list (styles.css), so there's no anchor to drift from --
+// and closing on scroll meant a finger-scroll through the open menu shut
+// it before anything could be tapped. iOS also fires 'resize' whenever the
+// address bar grows or shrinks mid-scroll, so a resize only counts when the
+// width actually changed.
+const stackedNav = () => window.matchMedia('(max-width: 960px)').matches;
+let lastWidth = window.innerWidth;
 function onWindowResize() {
+  if (window.innerWidth === lastWidth) return;
+  lastWidth = window.innerWidth;
   closeMoreMenu();
 }
 // Capture phase: 'scroll' doesn't bubble, but capturing still sees it fire
 // on any scrollable descendant (nav's own horizontal overflow included),
 // document-wide, regardless of which element mounted when.
 function onScroll() {
+  if (stackedNav()) return;
   closeMoreMenu();
 }
 

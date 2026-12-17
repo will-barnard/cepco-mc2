@@ -153,6 +153,14 @@ h3 { font-size: 15px; }
     margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
   }
   .topbar.menu-open nav, .topbar.menu-open .account-row { display: flex; }
+  /* The topbar is sticky, and a sticky box taller than the screen can't be
+     scrolled to its own bottom -- with More open, the last links (and the
+     account row) were unreachable on a phone. Cap the open panel at the
+     screen height and let it scroll inside itself instead. */
+  .topbar.menu-open {
+    max-height: 100vh; max-height: 100dvh;
+    overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
   .topbar.menu-open .account-row { margin-top: 0; padding-top: 10px; }
 
   .topbar nav a { padding: 12px 14px; font-size: 15px; }
