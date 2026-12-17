@@ -117,6 +117,10 @@ async function processUpload(importId, filePath, { removeFile = true } = {}) {
       await match.refreshDuplicates({ sync: false });
     }
     await finish(importId, { status: 'done', ...counts });
+    // Then the photo check in the background (fingerprints the new photos,
+    // re-scores with "Same photo", suggests instruments from inventory photos).
+    // eslint-disable-next-line global-require
+    if (counts.files_stored || counts.posts_new) require('./photoMatch').start();
   } catch (err) {
     console.error(`[instagram] import ${importId} failed:`, err);
     await finish(importId, { status: 'error', ...counts, error: err.message }).catch(() => {});

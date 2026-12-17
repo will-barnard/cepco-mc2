@@ -291,6 +291,10 @@ async function run() {
 /** Start a run unless one is going. Returns the status either way. */
 function start() {
   if (state.running) return status();
+  if (!config.drydock.judgeEnabled) {
+    Object.assign(state, { error: 'The dry-dock check is switched off (INSTAGRAM_DRYDOCK_JUDGE=on turns it back on)' });
+    return status();
+  }
   if (!drydock.configured()) {
     Object.assign(state, { error: 'dry-dock isn’t connected on this server (DRYDOCK_BASE_URL / DRYDOCK_API_KEY)' });
     return status();
@@ -318,7 +322,9 @@ async function status() {
     `SELECT count(*)::int AS pending FROM instagram_duplicate_candidates c
        JOIN instagram_posts p ON p.id = c.instagram_post_id WHERE ${PENDING}`,
   );
-  return { ...state, configured: drydock.configured(), pending: r.pending, target: targetLabel() };
+  return {
+    ...state, enabled: config.drydock.judgeEnabled, configured: drydock.configured(), pending: r.pending, target: targetLabel(),
+  };
 }
 
 module.exports = {

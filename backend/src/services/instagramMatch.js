@@ -19,6 +19,10 @@
  *                        more than "Rhodes"), plus the same linked instrument,
  *                        plus being posted around the same time.
  *
+ *   + "Same photo"       refreshDuplicates folds in services/photoMatch.js:
+ *                        a blog post sharing a photo with the Instagram post
+ *                        is a candidate whatever the text says.
+ *
  * The DB halves (refreshSuggestions, refreshDuplicates) store the results;
  * the scoring itself is pure and exported for test/instagram.mjs.
  */
@@ -138,7 +142,7 @@ function suggestTitle(caption, inst, postedAt) {
 // heavily against it.
 // ---------------------------------------------------------------------------
 
-const DUP_VERSION = 2;              // bump to re-score everything waiting at startup
+const DUP_VERSION = 3;              // bump to re-score everything waiting at startup (3: photo check)
 const TEXT_ONLY_WINDOW_DAYS = 45;   // no anchor: only "the same job announced twice"
 const TEXT_ONLY_MIN_SIMILARITY = 0.45;
 const MAX_ANCHOR_DOCS = 5;          // an "identifier" in more posts than this identifies nothing
@@ -395,8 +399,21 @@ async function identityNames() {
  * every candidate a person has ruled on; a candidate whose evidence changed
  * loses dry-dock's old verdict so it gets checked again.
  */
-async function refreshDuplicates({ sync = true } = {}) {
+async function refreshDuplicates({ sync = true, photoMatches = null } = {}) {
   if (sync) await syncBlog();
+  // The photo check (services/photoMatch.js, migration 110): the same photo
+  // on both sides is the strongest anchor there is. From stored
+  // fingerprints only -- fingerprinting new photos is photoMatch.start()'s job.
+  let photos = photoMatches;
+  if (!photos) {
+    try {
+      // eslint-disable-next-line global-require
+      photos = (await require('./photoMatch').compare()).blog;
+    } catch (err) {
+      console.warn('[instagram] photo comparison failed, text only:', err.message);
+      photos = new Map();
+    }
+  }
   const { rows: igRows } = await query(
     `SELECT p.id, p.caption, p.posted_at, p.suggested_instrument_id
        FROM instagram_posts p WHERE p.status IN ('new', 'error')`,
@@ -411,7 +428,21 @@ async function refreshDuplicates({ sync = true } = {}) {
   let flagged = 0;
   await withTransaction(async (client) => {
     for (const p of igRows) {
-      const list = scored.get(p.id) || [];
+      const list = (scored.get(p.id) || []).map((c) => ({ ...c, photo_pairs: [] }));
+      for (const [blogPostId, pairs] of photos.get(p.id) || []) {
+        const label = pairs.length > 1 ? `Same photo ×${pairs.length}` : 'Same photo';
+        const had = list.find((c) => c.blog_post_id === blogPostId);
+        if (had) {
+          had.anchors = [label, ...had.anchors];
+          had.score = 1;
+          had.photo_pairs = pairs;
+        } else {
+          list.push({
+            blog_post_id: blogPostId, score: 1, reasons: [], anchors: [label], conflicts: [], photo_pairs: pairs,
+          });
+        }
+      }
+      list.sort((x, y) => y.score - x.score);
       if (list.length) flagged += 1;
       // eslint-disable-next-line no-await-in-loop
       await client.query(
@@ -422,14 +453,15 @@ async function refreshDuplicates({ sync = true } = {}) {
       for (const c of list) {
         // eslint-disable-next-line no-await-in-loop
         await client.query(
-          `INSERT INTO instagram_duplicate_candidates (instagram_post_id, blog_post_id, score, reasons, anchors, conflicts)
-           VALUES ($1, $2, $3, $4, $5, $6)
+          `INSERT INTO instagram_duplicate_candidates (instagram_post_id, blog_post_id, score, reasons, anchors, conflicts, photo_pairs)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
            ON CONFLICT (instagram_post_id, blog_post_id) DO UPDATE SET
              score = EXCLUDED.score, reasons = EXCLUDED.reasons, anchors = EXCLUDED.anchors, conflicts = EXCLUDED.conflicts,
+             photo_pairs = EXCLUDED.photo_pairs,
              verdict = CASE WHEN instagram_duplicate_candidates.anchors IS DISTINCT FROM EXCLUDED.anchors
                               OR instagram_duplicate_candidates.conflicts IS DISTINCT FROM EXCLUDED.conflicts
                             THEN NULL ELSE instagram_duplicate_candidates.verdict END`,
-          [p.id, c.blog_post_id, c.score, c.reasons, c.anchors, c.conflicts],
+          [p.id, c.blog_post_id, c.score, c.reasons, c.anchors, c.conflicts, JSON.stringify(c.photo_pairs || [])],
         );
       }
     }

@@ -19,7 +19,9 @@
  *   POST   /posts/restore           { ids } skipped / failed -> back on the list
  *   POST   /candidates/dismiss      { instagram_post_id, blog_post_id, dismissed }
  *                                   "not the same" (or undo)
- *   POST   /match                   re-score duplicates against the blog now
+ *   POST   /match                   re-score duplicates against the blog now,
+ *                                   and start the photo check (fingerprint new
+ *                                   photos, then re-score with "Same photo")
  *   GET    /judge, POST /judge      dry-dock's duplicate check: status / start
  *   GET    /files/:id               an export photo or video (Range-aware, so
  *                                   video plays on iPhones)
@@ -39,6 +41,7 @@ const blog = require('../services/blog');
 const importer = require('../services/instagramImport');
 const match = require('../services/instagramMatch');
 const judge = require('../services/instagramJudge');
+const photoMatch = require('../services/photoMatch');
 const drafts = require('../services/instagramDrafts');
 
 const router = express.Router();
@@ -108,7 +111,9 @@ router.get('/status', asyncHandler(async (req, res) => {
        LEFT JOIN employees e ON e.id = i.created_by ORDER BY i.id DESC LIMIT 10`,
   );
   const { rows: [files] } = await query('SELECT count(*)::int AS count FROM instagram_files');
-  res.json({ counts, imports, files_stored: files.count, judge: await judge.status() });
+  res.json({
+    counts, imports, files_stored: files.count, judge: await judge.status(), photos: await photoMatch.status(),
+  });
 }));
 
 router.post('/uploads', upload.single('export'), asyncHandler(async (req, res) => {
@@ -147,9 +152,11 @@ router.get('/posts', asyncHandler(async (req, res) => {
     `SELECT p.id, p.kind, p.caption, p.posted_at, p.media, p.image_count, p.video_count, p.status, p.status_error,
             p.skip_reason, p.blog_post_id, p.suggested_title, p.suggested_tags, p.suggested_instrument_id,
             si.year AS si_year, si.model AS si_model, si.nickname AS si_nickname,
+            p.photo_instrument, pi.year AS pi_year, pi.model AS pi_model, pi.nickname AS pi_nickname,
             bp.title AS blog_post_title, (bp.shopify_article_id IS NULL) AS blog_post_is_draft
        FROM instagram_posts p
        LEFT JOIN instruments si ON si.id = p.suggested_instrument_id
+       LEFT JOIN instruments pi ON pi.id = (p.photo_instrument->>'instrument_id')::int
        LEFT JOIN blog_posts bp ON bp.id = p.blog_post_id
       WHERE ${where.join(' AND ')}
       ORDER BY ${order}
@@ -195,6 +202,16 @@ router.get('/posts', asyncHandler(async (req, res) => {
       suggested_instrument: r.suggested_instrument_id
         ? { id: r.suggested_instrument_id, label: instrumentLabel({ year: r.si_year, model: r.si_model, nickname: r.si_nickname }) }
         : null,
+      // One of this post's photos is one of a piece's inventory photos (migration 110).
+      photo_instrument: r.photo_instrument
+        ? {
+          id: r.photo_instrument.instrument_id,
+          label: instrumentLabel({ year: r.pi_year, model: r.pi_model, nickname: r.pi_nickname }) || `Instrument #${r.photo_instrument.instrument_id}`,
+          dismissed: !!r.photo_instrument.dismissed,
+          ig_url: `/api/blog/instagram/files/${r.photo_instrument.file_id}`,
+          inventory_url: `/api/inventory/photos/${r.photo_instrument.photo_id}/view`,
+        }
+        : null,
       media: (r.media || []).map((m) => ({
         kind: m.kind,
         uri: m.uri,
@@ -216,6 +233,10 @@ router.get('/posts', asyncHandler(async (req, res) => {
         anchors: c.anchors,
         conflicts: c.conflicts,
         evidence: c.evidence,
+        // The same photo on both sides, to show next to each other.
+        photo_pairs: (c.photo_pairs || []).map((x) => ({
+          ig_url: `/api/blog/instagram/files/${x.file_id}`, blog_url: x.url, score: x.score,
+        })),
         verdict: c.verdict,
         verdict_reason: c.verdict_reason,
         verdict_worker: c.verdict_worker,
@@ -234,10 +255,19 @@ router.patch('/posts/:id(\\d+)', asyncHandler(async (req, res) => {
   if (b.suggested_title !== undefined) next.suggested_title = String(b.suggested_title || '').trim().slice(0, 255) || null;
   if (b.suggested_tags !== undefined) next.suggested_tags = blog.cleanTags(b.suggested_tags);
   if (b.suggested_instrument_id !== undefined) next.suggested_instrument_id = await assertInstrument(b.suggested_instrument_id);
+  // "Not this instrument" on the one a photo pointed to: the photo check
+  // mustn't put it back next run. Choosing it again undoes that.
+  let photoInst = p.photo_instrument;
+  if (photoInst && b.suggested_instrument_id !== undefined) {
+    if (next.suggested_instrument_id === null && p.suggested_instrument_id === photoInst.instrument_id) photoInst = { ...photoInst, dismissed: true };
+    if (next.suggested_instrument_id === photoInst.instrument_id) photoInst = { ...photoInst, dismissed: false };
+  }
   await query(
-    `UPDATE instagram_posts SET suggested_title = $2, suggested_tags = $3, suggested_instrument_id = $4, updated_at = now()
+    `UPDATE instagram_posts SET suggested_title = $2, suggested_tags = $3, suggested_instrument_id = $4,
+            photo_instrument = $5, updated_at = now()
       WHERE id = $1`,
-    [p.id, next.suggested_title, next.suggested_tags, next.suggested_instrument_id],
+    [p.id, next.suggested_title, next.suggested_tags, next.suggested_instrument_id,
+      photoInst ? JSON.stringify(photoInst) : null],
   );
   res.json({ ok: true });
 }));
@@ -321,7 +351,9 @@ router.post('/candidates/dismiss', asyncHandler(async (req, res) => {
 }));
 
 router.post('/match', asyncHandler(async (req, res) => {
-  res.json(await match.refreshDuplicates());
+  const out = await match.refreshDuplicates();
+  photoMatch.start();
+  res.json({ ...out, photos: await photoMatch.status() });
 }));
 
 router.get('/judge', asyncHandler(async (req, res) => {

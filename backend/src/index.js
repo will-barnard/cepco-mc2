@@ -110,6 +110,9 @@ async function start() {
   instagramDrafts.start();
   // Duplicate rules changed since waiting posts were last scored: re-score.
   require('./services/instagramMatch').recheckIfStale().catch((err) => console.error('[instagram] re-check:', err.message));
+  // Photo check (migration 110): fingerprint photos not done yet, if any
+  // Instagram posts are waiting for a decision.
+  require('./services/photoMatch').startIfWaiting().catch((err) => console.error('[photos] start:', err.message));
   // Retries for Shopify order steps that failed, runs a restart cut off,
   // and Xero notes waiting on a customer link (services/shopifyOrders.js).
   shopifyOrders.start();

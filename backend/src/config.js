@@ -106,6 +106,10 @@ const config = {
     // Where the duplicate check runs. 'deep' = Pilot's Thoughtful mode (the
     // big model, set on dry-dock's Pilot settings page); needs a dry-dock
     // that takes `mode` on /api/v1/generate. A pool/model pin wins over it.
+    // The Instagram duplicate check's dry-dock read is off unless this is
+    // 'on' (Dec 2026): the photo check (services/photoMatch.js) does that
+    // job better. The code stays for when a better model is worth a try.
+    judgeEnabled: process.env.INSTAGRAM_DRYDOCK_JUDGE === 'on',
     judgeMode: process.env.DRYDOCK_JUDGE_MODE === undefined ? 'deep' : process.env.DRYDOCK_JUDGE_MODE,
     judgePool: process.env.DRYDOCK_JUDGE_POOL || '',
     judgeModel: process.env.DRYDOCK_JUDGE_MODEL || '',

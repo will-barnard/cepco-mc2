@@ -66,7 +66,7 @@ async function load() {
 const activeWork = computed(() => {
   const s = status.value;
   if (!s) return false;
-  return s.imports.some((i) => i.status === 'processing') || s.counts.working > 0 || s.judge?.running;
+  return s.imports.some((i) => i.status === 'processing') || s.counts.working > 0 || s.judge?.running || s.photos?.running;
 });
 let pollTimer = null;
 let wasActive = false;
@@ -161,16 +161,31 @@ const alreadyBlogged = (p, c) => act(() => api.post('/blog/instagram/posts/skip'
 const dismiss = (p, c, dismissed = true) => act(() => api.post('/blog/instagram/candidates/dismiss', { instagram_post_id: p.id, blog_post_id: c.blog_post_id, dismissed }),
   dismissed ? 'Noted — not the same post.' : 'Match restored.');
 const rematch = () => act(() => api.post('/blog/instagram/match'),
-  (o) => `Checked ${o.checked} post${o.checked === 1 ? '' : 's'} against the blog; ${o.flagged} may already be on it.`);
+  (o) => `Checked ${o.checked} post${o.checked === 1 ? '' : 's'} against the blog; ${o.flagged} may already be on it. `
+    + 'The photo check is running in the background and will update the list.');
 const startJudge = () => act(() => api.post('/blog/instagram/judge'),
   (o) => (o.error && !o.running ? o.error : 'dry-dock is checking the flagged matches — this runs in the background.'));
 
 async function patchPost(p, body) {
   try {
     await api.patch(`/blog/instagram/posts/${p.id}`, body);
-    Object.assign(p, body.suggested_instrument_id === null ? { suggested_instrument: null } : {});
+    if (body.suggested_instrument_id === null) {
+      // Clearing the piece a photo pointed to: the photo check won't bring it back.
+      if (p.photo_instrument && p.suggested_instrument?.id === p.photo_instrument.id) p.photo_instrument.dismissed = true;
+      p.suggested_instrument = null;
+    }
   } catch (err) { error.value = err.message; }
 }
+// The photo check found this post's photo among a piece's inventory photos.
+async function usePhotoInstrument(p) {
+  await patchPost(p, { suggested_instrument_id: p.photo_instrument.id });
+  p.suggested_instrument = { id: p.photo_instrument.id, label: p.photo_instrument.label };
+  p.photo_instrument.dismissed = false;
+}
+const photoHint = (p) => p.photo_instrument && !p.photo_instrument.dismissed
+  && p.suggested_instrument?.id !== p.photo_instrument.id;
+const photoBacked = (p) => p.photo_instrument && !p.photo_instrument.dismissed
+  && p.suggested_instrument?.id === p.photo_instrument.id;
 function saveTitle(p, ev) {
   const v = ev.target.value.trim();
   if (v === (p.suggested_title || '')) return;
@@ -209,13 +224,19 @@ const ruledOut = (p) => p.candidates.filter((c) => c.dismissed || c.verdict === 
 // ---------------------------------------------------------------------------
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
 const fmtTime = (d) => (d ? new Date(d).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
-const shopifyThumb = (url) => (url ? `${url}${url.includes('?') ? '&' : '?'}width=120` : null);
+const shopifyThumb = (url, w = 120) => {
+  if (!url) return null;
+  // Only Shopify's image server understands width=; old-site images load as they are.
+  if (!/shopify|\/cdn\/shop\//i.test(url)) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}width=${w}`;
+};
 const STATUS_PILL = {
   queued: ['violet', 'Queued'], working: ['violet', 'Drafting…'], drafted: ['green', 'Drafted'],
   skipped: ['slate', 'Skipped'], error: ['red', 'Problem'],
 };
 const verdictPill = { same: ['red', 'dry-dock: same'], different: ['green', 'dry-dock: different'], unsure: ['amber', 'dry-dock: unsure'] };
 const judge = computed(() => status.value?.judge || null);
+const photos = computed(() => status.value?.photos || null);
 // Re-rendered by each status poll (every 3s while the check runs).
 const secondsSince = (iso) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
 const counts = computed(() => status.value?.counts || {});
@@ -282,12 +303,26 @@ onBeforeUnmount(() => { clearTimeout(pollTimer); clearTimeout(searchTimer); });
       <div>
         <strong>Already on the blog?</strong>
         <span class="muted small">
-          A post is only flagged “likely” when something identifies the same instrument on both sides —
-          the instrument in MC2, a serial, a nickname or owner. Shared wording (walnut case, plexi lid, Stage 73)
-          doesn't count. dry-dock<template v-if="judge?.target"> ({{ judge.target }})</template> can then read each flagged pair;
-          it has to show what both posts share, and a “same” is checked twice.
+          The strongest sign is the <strong>same photo</strong> on Instagram and in a blog post — MC2 fingerprints
+          every photo and shows matching pairs side by side. Otherwise a post is only flagged “likely” when
+          something identifies the same instrument on both sides — the instrument in MC2, a serial, a nickname or owner.
+          Shared wording (walnut case, plexi lid, Stage 73) doesn't count. An Instagram photo that's one of a piece's
+          inventory photos also suggests that piece.
+          <template v-if="judge?.enabled"> dry-dock<template v-if="judge?.target"> ({{ judge.target }})</template> can then read each flagged pair.</template>
         </span>
-        <div v-if="judge" class="small" style="margin-top: 4px">
+        <div v-if="photos" class="small" style="margin-top: 4px">
+          <template v-if="photos.running">
+            <span class="pill violet">Photo check…</span> {{ photos.phase }}
+            <template v-if="photos.total"> · {{ photos.done }} of {{ photos.total }}</template>
+            <template v-if="photos.failed"> · {{ photos.failed }} couldn't be read</template>
+          </template>
+          <template v-else>
+            <span class="muted">{{ photos.fingerprinted }} photo{{ photos.fingerprinted === 1 ? '' : 's' }} fingerprinted<template v-if="photos.unreadable"> ({{ photos.unreadable }} couldn't be read)</template>.</span>
+            <template v-if="photos.finished_at"> <span class="muted">Last check {{ fmtTime(photos.finished_at) }}: {{ photos.matched_posts ?? 0 }} post{{ photos.matched_posts === 1 ? '' : 's' }} share a photo with the blog, {{ photos.instrument_hints ?? 0 }} match inventory photos.</span></template>
+          </template>
+          <div v-if="photos.error" style="color: var(--red)">Photo check: {{ photos.error }}</div>
+        </div>
+        <div v-if="judge?.enabled" class="small" style="margin-top: 4px">
           <template v-if="judge.running">
             <span class="pill violet">Checking…</span> {{ judge.done }} of {{ judge.total }} checked
             <template v-if="judge.current"> · thinking on pair {{ judge.done + judge.failed + 1 }} for {{ secondsSince(judge.current.since) }}s<template v-if="judge.current.model"> ({{ judge.current.model }})</template></template>
@@ -304,9 +339,12 @@ onBeforeUnmount(() => { clearTimeout(pollTimer); clearTimeout(searchTimer); });
         </div>
       </div>
       <div class="row" style="gap: 6px; flex: none">
-        <button class="small" :disabled="busy" title="Re-compare waiting posts with the blog (after the blog changes)" @click="rematch">Re-check</button>
         <button
-          class="small primary" :disabled="busy || judge?.running || !judge?.pending || !judge?.configured"
+          class="small primary" :disabled="busy || photos?.running"
+          title="Re-compare waiting posts with the blog, fingerprinting any new photos (blog, Instagram, inventory)" @click="rematch"
+        >Re-check</button>
+        <button
+          v-if="judge?.enabled" class="small" :disabled="busy || judge?.running || !judge?.pending || !judge?.configured"
           :title="judge && !judge.configured ? 'dry-dock isn’t connected on this server (DRYDOCK_BASE_URL / DRYDOCK_API_KEY)' : ''"
           @click="startJudge"
         >Check with dry-dock</button>
@@ -399,13 +437,21 @@ onBeforeUnmount(() => { clearTimeout(pollTimer); clearTimeout(searchTimer); });
                 :value="p.suggested_title" placeholder="Title" maxlength="255" class="ig-title"
                 @blur="saveTitle(p, $event)" @keydown.enter="$event.target.blur()"
               />
-              <span v-if="p.suggested_instrument" class="blog-chip">
-                {{ p.suggested_instrument.label }}
+              <span v-if="p.suggested_instrument" class="blog-chip" :title="photoBacked(p) ? 'A photo in this post is one of this piece’s inventory photos' : null">
+                <template v-if="photoBacked(p)">📷 </template>{{ p.suggested_instrument.label }}
                 <button class="link" title="Not this instrument" @click="patchPost(p, { suggested_instrument_id: null })">×</button>
               </span>
               <span v-for="t in p.suggested_tags" :key="t" class="blog-chip">
                 {{ t }} <button class="link" title="Remove tag" @click="removeTag(p, t)">×</button>
               </span>
+            </div>
+
+            <div v-if="photoHint(p)" class="ig-photo-hint">
+              <img :src="p.photo_instrument.ig_url" alt="Instagram photo" loading="lazy" />
+              <span class="muted">=</span>
+              <img :src="p.photo_instrument.inventory_url" alt="Inventory photo" loading="lazy" />
+              <span>Same photo as an inventory photo of <strong>{{ p.photo_instrument.label }}</strong>.</span>
+              <button class="small" :disabled="busy" @click="usePhotoInstrument(p)">Use this instrument</button>
             </div>
 
             <div v-if="openCandidates(p).length" class="ig-dupes">
@@ -420,6 +466,13 @@ onBeforeUnmount(() => { clearTimeout(pollTimer); clearTimeout(searchTimer); });
                     <span class="muted"> · {{ c.is_draft ? 'draft' : fmtDate(c.date) }}<template v-if="c.from_old_site"> · old site</template></span>
                   </div>
                   <div v-if="c.anchors.length" class="ig-evidence">Identifies it: {{ c.anchors.join(' · ') }}</div>
+                  <!-- The same photo on both sides: Instagram left, blog right. -->
+                  <div v-if="c.photo_pairs?.length" class="ig-photo-pairs">
+                    <div v-for="(x, i) in c.photo_pairs" :key="i" class="ig-photo-pair" :title="`Match ${Math.round(x.score * 100)}%`">
+                      <img :src="x.ig_url" alt="Instagram photo" loading="lazy" />
+                      <img :src="shopifyThumb(x.blog_url, 240)" alt="Blog photo" loading="lazy" />
+                    </div>
+                  </div>
                   <div v-if="c.conflicts.length" class="ig-conflict">Against it: {{ c.conflicts.join(' · ') }}</div>
                   <div class="muted">{{ c.reasons.join(' · ') }}</div>
                   <div v-if="c.verdict">
@@ -496,6 +549,14 @@ onBeforeUnmount(() => { clearTimeout(pollTimer); clearTimeout(searchTimer); });
 .ig-dupe-actions { display: flex; gap: 6px; flex: none; }
 .ig-actions { display: flex; gap: 6px; }
 .ig-evidence { color: var(--green); }
+.ig-photo-pairs { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 4px; }
+.ig-photo-pair { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--green); border-radius: 6px; }
+.ig-photo-pair img { width: 72px; height: 72px; object-fit: cover; border-radius: 4px; display: block; }
+.ig-photo-hint {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px;
+  margin: 6px 0; padding: 6px 8px; border: 1px solid var(--green); border-radius: 6px;
+}
+.ig-photo-hint img { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; }
 .ig-conflict { color: var(--amber); }
 .btn.disabled { opacity: 0.5; pointer-events: none; }
 </style>
