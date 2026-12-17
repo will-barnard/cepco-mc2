@@ -252,18 +252,20 @@ function bodyImageUrls(html) {
   return [...out];
 }
 
+// $11 is cast: inside COALESCE with a bare '{}' Postgres would otherwise
+// type the parameter as text and refuse it for a text[] column.
 async function upsertFromShopify(a) {
   const hasBody = a.body !== undefined;
   await query(
     `INSERT INTO blog_posts (shopify_article_id, title, handle, tags, author_name, is_published,
                              published_at, featured_image_url, shopify_updated_at, body_plain, body_image_urls)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11, '{}'))
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::text[], '{}'))
      ON CONFLICT (shopify_article_id) DO UPDATE SET
        title = EXCLUDED.title, handle = EXCLUDED.handle, tags = EXCLUDED.tags,
        author_name = EXCLUDED.author_name, is_published = EXCLUDED.is_published,
        published_at = EXCLUDED.published_at, featured_image_url = EXCLUDED.featured_image_url,
        shopify_updated_at = EXCLUDED.shopify_updated_at, body_plain = EXCLUDED.body_plain,
-       body_image_urls = COALESCE($11, blog_posts.body_image_urls)`,
+       body_image_urls = COALESCE($11::text[], blog_posts.body_image_urls)`,
     [a.id, a.title, a.handle, a.tags || [], a.author ? a.author.name : null, a.isPublished,
       a.publishedAt, a.image ? a.image.url : null, a.updatedAt, hasBody ? htmlToText(a.body) : null,
       hasBody ? bodyImageUrls(a.body) : null],
@@ -489,6 +491,7 @@ async function suggestTagsForInstrument(instrumentId) {
 
 module.exports = {
   bodyImageUrls,
+  upsertFromShopify,
   sync,
   syncIfStale,
   syncState,
