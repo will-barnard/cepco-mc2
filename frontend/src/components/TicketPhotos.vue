@@ -21,6 +21,9 @@ import {
 import api from '../api';
 import { prepareImage, isProbablyImage, formatBytes } from '../imagePipeline';
 import PhotoLightbox from './PhotoLightbox.vue';
+import PhotoTile from './PhotoTile.vue';
+import PhotoSelectBar from './PhotoSelectBar.vue';
+import { photoRef, usePhotoSelection } from '../photos';
 
 const props = defineProps({ ticketId: { type: [String, Number], required: true } });
 
@@ -233,10 +236,17 @@ const statusLabel = {
 const viewing = ref(null);
 const lightboxPhotos = computed(() => attachments.value.map((a) => ({
   key: a.id,
+  ref: photoRef('t', a.id),
   src: `/api/attachments/${a.id}/view`,
   caption: a.caption,
   meta: `${a.uploader_name || 'Unknown'} · ${when(a.uploaded_at)}`,
 })));
+
+// Select / download / share, same as every photo grid (photos.js).
+const allRefs = () => attachments.value.map((a) => photoRef('t', a.id));
+const {
+  isSelected, toggle, toggleAll, allSelected, clear, selectedRefs,
+} = usePhotoSelection(allRefs);
 </script>
 
 <template>
@@ -245,6 +255,9 @@ const lightboxPhotos = computed(() => attachments.value.map((a) => ({
       <h2 style="margin: 0">Photos</h2>
       <div class="spacer" />
       <span v-if="attachments.length" class="muted small">{{ attachments.length }}</span>
+      <button v-if="attachments.length" type="button" class="small" @click="toggleAll(allRefs())">
+        {{ allSelected(allRefs()) ? 'Unselect all' : 'Select all' }}
+      </button>
     </div>
 
     <!-- Drop zone doubles as the whole upload UI -->
@@ -317,20 +330,19 @@ const lightboxPhotos = computed(() => attachments.value.map((a) => ({
     </div>
 
     <div v-else-if="attachments.length" class="gallery" style="margin-top: 14px">
-      <figure v-for="(a, i) in attachments" :key="a.id">
-        <button type="button" class="photo-open" title="View photo" @click="viewing = i">
-          <img :src="urls[a.id]" :alt="a.caption || a.file_name" loading="lazy" />
-        </button>
-        <figcaption>
-          <input
-            class="caption-input" :value="a.caption" placeholder="Add a caption…"
-            @change="saveCaption(a, $event.target.value)"
-          />
-          <div class="muted">{{ a.uploader_name || 'Unknown' }} · {{ when(a.uploaded_at) }}</div>
-          <button class="link" @click="remove(a)">Delete</button>
-        </figcaption>
-      </figure>
+      <PhotoTile
+        v-for="(a, i) in attachments" :key="a.id" :src="urls[a.id]" :alt="a.caption || a.file_name"
+        :selected="isSelected(photoRef('t', a.id))" @open="viewing = i" @toggle="toggle(photoRef('t', a.id))"
+      >
+        <input
+          class="caption-input" :value="a.caption" placeholder="Add a caption…"
+          @change="saveCaption(a, $event.target.value)"
+        />
+        <div class="muted">{{ a.uploader_name || 'Unknown' }} · {{ when(a.uploaded_at) }}</div>
+        <button class="link" @click="remove(a)">Delete</button>
+      </PhotoTile>
     </div>
+    <PhotoSelectBar :refs="selectedRefs" @clear="clear" />
 
     <PhotoLightbox v-model:index="viewing" :photos="lightboxPhotos" />
   </div>

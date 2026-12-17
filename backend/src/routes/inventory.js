@@ -55,7 +55,7 @@ const catalog = require('../services/instrumentCatalog');
 const detail = require('../services/instrumentDetail');
 const ownership = require('../services/ownership');
 const payouts = require('../services/consignmentPayouts');
-const { createZipWriter } = require('../services/zipStream');
+const photoRefs = require('../services/photoRefs');
 const { parseProductId, handoverStockTickets } = require('../services/restorationIntake');
 const saleTickets = require('../services/saleTickets');
 
@@ -461,33 +461,15 @@ router.delete('/photo-sets/:setId', asyncHandler(async (req, res) => {
 
 router.get('/photo-sets/:setId/zip', asyncHandler(async (req, res) => {
   const set = await loadSet(req.params.setId);
-  if (!storage.readObject) throw badRequest('This storage driver cannot read objects back');
-  const { rows: photos } = await query(
-    'SELECT * FROM instrument_photos WHERE set_id = $1 ORDER BY sort_order, uploaded_at, id',
+  const { rows: ids } = await query(
+    'SELECT id FROM instrument_photos WHERE set_id = $1 ORDER BY sort_order, uploaded_at, id',
     [set.id],
   );
-  if (!photos.length) throw badRequest('This set has no photos yet');
-  const { rows: instRows } = await query(
-    'SELECT id, family, nickname, model FROM instruments WHERE id = $1', [set.instrument_id],
-  );
-  const inst = instRows[0];
-  const slug = (s) => String(s || '').replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
-  const base = [inv.stockNumber(inst), inst.nickname || inst.model, set.name].map(slug).filter(Boolean).join('-');
-
-  res.set('Content-Type', 'application/zip');
-  res.set('Content-Disposition', `attachment; filename="${base}.zip"`);
-  const zip = createZipWriter(res);
-  const used = new Set();
-  for (const [i, p] of photos.entries()) {
-    // eslint-disable-next-line no-await-in-loop
-    const data = await storage.readObject(p.storage_key);
-    const ext = p.content_type === 'image/png' ? '.png' : p.content_type === 'image/webp' ? '.webp' : '.jpg';
-    let name = `${String(i + 1).padStart(2, '0')}-${slug(p.caption) || slug((p.file_name || 'photo').replace(/\.\w+$/, ''))}${ext}`;
-    while (used.has(name)) name = name.replace(ext, `_${i}${ext}`);
-    used.add(name);
-    zip.addFile(name, data, new Date(p.uploaded_at));
-  }
-  zip.finish();
+  if (!ids.length) throw badRequest('This set has no photos yet');
+  // Same zip as "Download selected" (services/photoRefs.js), named for the set.
+  const rows = await photoRefs.loadPhotos(ids.map((r) => photoRefs.parseRef(`i${r.id}`)));
+  const inst = { id: set.instrument_id, family: rows[0].family };
+  await photoRefs.sendZip(res, rows, [inv.stockNumber(inst), rows[0].nickname || rows[0].model, set.name].join('-'));
 }));
 
 router.post('/photo-sets/:setId/upload-url', asyncHandler(async (req, res) => {
@@ -772,7 +754,24 @@ router.get('/audit', asyncHandler(async (req, res) => {
   const { rows: [p] } = await query(
     'SELECT count(*)::int AS total, count(audited_at)::int AS audited FROM inventory_parts',
   );
-  res.json({ instruments: i, parts: p });
+  // Per family, for retiring the audit one family at a time (Dec 2026:
+  // Settings -> Inventory audit; meta.retired_families on the setting).
+  const { rows: fi } = await query(
+    `SELECT i.family, count(*)::int AS total, count(audited_at)::int AS audited
+       FROM instruments i
+      WHERE i.ownership <> 'customer'
+         OR EXISTS (SELECT 1 FROM instrument_ownership s WHERE s.instrument_id = i.id AND s.end_reason = 'sale')
+      GROUP BY i.family`,
+  );
+  const { rows: fp } = await query(
+    `SELECT family, count(*)::int AS total, count(audited_at)::int AS audited
+       FROM inventory_parts GROUP BY family`,
+  );
+  const blank = () => ({ instruments: { total: 0, audited: 0 }, parts: { total: 0, audited: 0 } });
+  const byFamily = Object.fromEntries(inv.FAMILIES.map((f) => [f, blank()]));
+  for (const r of fi) (byFamily[r.family] = byFamily[r.family] || blank()).instruments = { total: r.total, audited: r.audited };
+  for (const r of fp) (byFamily[r.family] = byFamily[r.family] || blank()).parts = { total: r.total, audited: r.audited };
+  res.json({ instruments: i, parts: p, by_family: byFamily });
 }));
 
 // ---------------------------------------------------------------------------

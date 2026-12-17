@@ -77,6 +77,15 @@ export const useSettings = defineStore('settings', {
     inventoryAudit: (s) => (s.data.shop_config || []).find((r) => r.key === 'inventory_audit') || null,
     inventoryAuditActive: (s) => !!(s.data.shop_config || [])
       .find((r) => r.key === 'inventory_audit')?.meta?.active,
+    // Families whose audit is finished and retired (Dec 2026) -- no
+    // checkbox or highlight for them while the rest of the audit runs.
+    inventoryAuditRetired: (s) => (s.data.shop_config || [])
+      .find((r) => r.key === 'inventory_audit')?.meta?.retired_families || [],
+    // True while the audit runs and this family hasn't been retired.
+    auditingFamily: (s) => (family) => {
+      const m = (s.data.shop_config || []).find((r) => r.key === 'inventory_audit')?.meta;
+      return !!m?.active && !(m.retired_families || []).includes(family);
+    },
     // Settings -> Shop configuration -> "New tickets start at" (migration
     // 079): the status key a new ticket starts at when its category doesn't
     // name its own. '' = no setting, i.e. fall back to the first status.

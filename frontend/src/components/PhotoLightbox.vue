@@ -9,7 +9,7 @@
  *   <PhotoLightbox v-model:index="viewing" :photos="photos" />
  *   ...  <img @click="viewing = i">
  *
- * photos: [{ key, src, caption?, meta?, shareUrl? }]
+ * photos: [{ key, src, caption?, meta?, ref?, shareUrl? }]
  *   - src should be a *stable* URL (the /api/.../view routes, which redirect
  *     to a freshly signed GCS URL) rather than a pre-signed one: signed URLs
  *     expire after GCS_SIGNED_URL_TTL_SECONDS (15 min), and a ticket page left
@@ -18,6 +18,11 @@
  *     routes sit behind requireAuth, so a copied link opens for anyone signed
  *     in to mc2 and for nobody else -- the public progress-update page passes
  *     its own token-scoped URL instead.
+ *   - ref (photos.js: "i12", "t40", "q7"): every grid inside MC2 passes
+ *     one. It adds Download, and turns Copy link into "Copy share link" --
+ *     a public link that never expires, rather than one that needs a
+ *     sign-in. Without a ref (the customer's progress-update page) the old
+ *     shareUrl behaviour stands.
  *
  * index: the open photo's position in `photos`, or null when closed.
  *
@@ -27,6 +32,7 @@
 import {
   computed, nextTick, onBeforeUnmount, ref, watch,
 } from 'vue';
+import { photoDownloadUrl, photoShareLinks, copyText } from '../photos';
 
 const props = defineProps({
   photos: { type: Array, required: true },
@@ -61,26 +67,24 @@ function absolute(url) {
 
 async function copyLink() {
   if (!current.value) return;
-  const url = absolute(current.value.shareUrl || current.value.src);
   copyError.value = '';
+  const r = current.value.ref;
+  const text = r
+    ? photoShareLinks([r]).then(({ urls }) => {
+      if (!urls.length) throw new Error('Only photos can be shared by link');
+      return urls[0];
+    })
+    : absolute(current.value.shareUrl || current.value.src);
+  let ok = false;
   try {
-    await navigator.clipboard.writeText(url);
-  } catch {
-    // Clipboard API is missing or blocked (older iPad Safari, non-HTTPS dev
-    // host) -- fall back to a selected hidden textarea.
-    const ta = document.createElement('textarea');
-    ta.value = url;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand && document.execCommand('copy');
-    document.body.removeChild(ta);
-    if (!ok) {
-      copyError.value = "Couldn't copy automatically -- long-press the photo to share it instead.";
-      return;
-    }
+    ok = await copyText(text);
+  } catch (err) {
+    copyError.value = err.message;
+    return;
+  }
+  if (!ok) {
+    copyError.value = `Couldn't copy automatically -- here's the link: ${await text}`;
+    return;
   }
   copied.value = true;
   clearTimeout(copiedTimer);
@@ -166,8 +170,12 @@ onBeforeUnmount(() => {
       <header class="lb-bar">
         <span v-if="count > 1" class="lb-count">{{ index + 1 }} / {{ count }}</span>
         <div class="lb-spacer" />
-        <button type="button" class="lb-btn" @click="copyLink">
-          {{ copied ? 'Link copied' : 'Copy link' }}
+        <a v-if="current.ref" class="lb-btn" :href="photoDownloadUrl(current.ref)" download>Download</a>
+        <button
+          type="button" class="lb-btn" :title="current.ref ? 'A public link — anyone with it can view this photo' : null"
+          @click="copyLink"
+        >
+          {{ copied ? 'Link copied' : current.ref ? 'Copy share link' : 'Copy link' }}
         </button>
         <button ref="closeButton" type="button" class="lb-btn lb-close" aria-label="Close" @click="close">×</button>
       </header>
@@ -221,7 +229,8 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.12); color: inherit; border: 0;
   border-radius: 8px; padding: 8px 12px; min-height: 40px; font-size: 14px; cursor: pointer;
 }
-.lb-btn:hover { background: rgba(255, 255, 255, 0.2); }
+.lb-btn:hover { background: rgba(255, 255, 255, 0.2); text-decoration: none; }
+a.lb-btn { display: inline-flex; align-items: center; color: inherit; }
 .lb-close { font-size: 24px; line-height: 1; width: 40px; padding: 0; }
 
 .lb-stage {
@@ -249,7 +258,7 @@ onBeforeUnmount(() => {
 .lb-foot { padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .lb-caption { text-align: center; font-size: 14px; }
 .lb-meta { font-size: 12px; opacity: 0.65; margin-top: 2px; }
-.lb-error { text-align: center; font-size: 13px; color: #ffb4a8; }
+.lb-error { text-align: center; font-size: 13px; color: #ffb4a8; word-break: break-all; user-select: text; }
 
 .lb-strip {
   display: flex; gap: 6px; overflow-x: auto; justify-content: safe center;

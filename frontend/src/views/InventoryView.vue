@@ -10,7 +10,13 @@
  * Editing happens on the detail page (InventoryDetailView.vue) — this page
  * is for scanning.
  *
- * Tab, family, status and search all live in the URL so a link (or the
+ * Layout (Dec 2026 shop feedback): rows are split into bands -- For sale,
+ * then Organ donors & Franks, then Not for sale at the very bottom -- and
+ * inside a band each sheet section (Rhodes Stage, Clavinet...) is its own
+ * card with its own table, collapsible like the queue's status boxes.
+ * Once a family is picked, a second row of chips filters to one section.
+ *
+ * Tab, family, section, status and search all live in the URL so a link (or the
  * back button) lands on the same view. Family and search filter
  * client-side; status re-fetches, since "Sold" is a few hundred rows of
  * history nobody needs loaded by default.
@@ -59,10 +65,20 @@ const tab = computed(() => (TABS.some((t) => t.key === route.query.tab) ? route.
 const status = computed(() => (STATUS_OPTIONS.some((s) => s.key === route.query.status) ? route.query.status : 'active'));
 // canonicalFamily: an old ?family=organ / other link opens Kombo+ (migration 083).
 const family = computed(() => canonicalFamily(String(route.query.family || '')));
+// Sheet section (model_group) within the picked family, or null for all.
+// '-' stands for "no section", since setQuery drops empty values.
+const section = computed(() => (family.value && route.query.section ? String(route.query.section) : null));
+const sectionKeyOf = (i) => i.model_group || '-';
 const search = ref(String(route.query.q || ''));
 // Inventory audit (migration 077): checkboxes and the unaudited highlight
 // only exist while the audit is running (Settings -> Inventory audit).
-const auditOn = computed(() => settings.inventoryAuditActive);
+// A family can be retired from the audit on its own (Dec 2026) -- its rows
+// lose the checkbox and highlight. The column stays while any listed
+// family is still being audited, so the section tables keep lining up.
+const auditFor = (i) => settings.auditingFamily(i.family);
+const auditOn = computed(() => settings.inventoryAuditActive && (family.value
+  ? settings.auditingFamily(family.value)
+  : (meta.value?.families || []).some((f) => settings.auditingFamily(f))));
 const auditTodoOnly = computed(() => auditOn.value && route.query.audit === 'todo');
 // "Not on website" (Nov 2026): pieces that are for sale -- available or on
 // hold -- but not listed on the website, i.e. what still needs listing.
@@ -122,13 +138,13 @@ const matchesSearch = (i) => {
   return needleWords.value.every((w) => hay.includes(w));
 };
 const searched = computed(() => items.value.filter(
-  (i) => matchesSearch(i) && (!auditTodoOnly.value || !i.audited_at)
+  (i) => matchesSearch(i) && (!auditTodoOnly.value || (auditFor(i) && !i.audited_at))
     && (!webMissingOnly.value || missingFromWebsite(i)),
 ));
 // Progress for the current status/family/search, ignoring the
 // "not audited only" toggle itself (or it would always read 0 of N).
 const auditProgress = computed(() => {
-  const pool = items.value.filter((i) => matchesSearch(i) && (!family.value || i.family === family.value));
+  const pool = items.value.filter((i) => auditFor(i) && matchesSearch(i) && (!family.value || i.family === family.value));
   return { total: pool.length, done: pool.filter((i) => i.audited_at).length };
 });
 
@@ -149,9 +165,14 @@ async function toggleAudit(i, audited) {
 const auditTitle = (i) => (i.audited_at
   ? `Audited${i.audited_by_name ? ` by ${i.audited_by_name}` : ''} ${new Date(i.audited_at).toLocaleDateString()}`
   : 'Not audited yet — tick once checked');
-const filtered = computed(() => (family.value
+const familyFiltered = computed(() => (family.value
   ? searched.value.filter((i) => i.family === family.value)
   : searched.value));
+// Sold and Consignments group by family / deal stage, not sheet section.
+const sectionsOffered = computed(() => !!family.value && !isSold.value && !isConsign.value);
+const filtered = computed(() => (sectionsOffered.value && section.value !== null
+  ? familyFiltered.value.filter((i) => sectionKeyOf(i) === section.value)
+  : familyFiltered.value));
 
 const familyCounts = computed(() => {
   const counts = {};
@@ -211,36 +232,148 @@ const isConsign = computed(() => status.value === 'consignments');
 const consignLabel = (cs) => (cs ? meta.value?.consignment_status_labels[cs] || cs : 'Not recorded');
 const consignorOf = (i) => i.customer_name || i.consignor_name || '';
 
-// --- grouping: family -> sheet section, in the order the API returns ----
-const groups = computed(() => {
-  const out = [];
-  let current = null;
+// --- bands -> sections ---------------------------------------------------
+// Shop feedback (Dec 2026): what's for sale first, then the organ donors and
+// Franks, NFS last. There's no Franks section yet -- frankensteined pieces
+// mostly sit in "Parts Donor" with a "Parts donor" NFS reason -- so a piece
+// joins the middle band by its section OR its NFS reason saying donor /
+// Frank. A donor-reason piece filed under, say, Wurlitzer 200 Series shows
+// there under the donor band rather than among the 200s for sale.
+const BANDS = {
+  sale: 'For sale', donor: 'Organ donors & Franks', nfs: 'Not for sale', sold: 'Sold',
+};
+const BAND_ORDER = Object.keys(BANDS);
+const DONOR_RE = /donor|franken|\bfranks?\b/i;
+function bandOf(i) {
+  if (i.sale_status === 'sold') return 'sold';
+  if (DONOR_RE.test(i.model_group || '')) return 'donor';
+  if (i.sale_status === 'not_for_sale') return DONOR_RE.test(i.nfs_reason || '') ? 'donor' : 'nfs';
+  return 'sale'; // available and on hold
+}
+const sectionLabel = (i) => i.model_group || `Other ${refData.familyLabel(i.family)}`;
+const showBands = computed(() => !isSold.value && !isConsign.value);
+
+// Bands in BAND_ORDER; sections inside a band keep the API's order (family,
+// then sheet order). A section split across bands (a donor in Rhodes Stage)
+// shows up once per band.
+const bands = computed(() => {
+  const sections = new Map();
   for (const i of filtered.value) {
+    const band = showBands.value ? bandOf(i) : 'all';
     let key;
     let label;
     if (isConsign.value) {
       key = `c|${i.consignment_status || ''}`;
       label = consignLabel(i.consignment_status);
-    } else if (isSold.value) {
-      key = i.family;
+    } else if (isSold.value || band === 'sold') {
+      key = `${band}|${i.family}`;
       label = refData.familyLabel(i.family);
     } else {
-      key = `${i.family}|${i.model_group || ''}`;
-      label = i.model_group || `Other ${refData.familyLabel(i.family)}`;
+      key = `${band}|${i.family}|${i.model_group || ''}`;
+      label = sectionLabel(i);
     }
-    if (!current || current.key !== key) {
-      current = {
-        key,
-        family: i.family,
-        label,
-        rows: [],
-      };
-      out.push(current);
+    if (!sections.has(key)) {
+      sections.set(key, {
+        key, band, family: i.family, label, rows: [],
+      });
     }
-    current.rows.push(i);
+    sections.get(key).rows.push(i);
   }
-  return out;
+  const out = [];
+  for (const g of sections.values()) {
+    let b = out.find((x) => x.key === g.band);
+    if (!b) {
+      b = {
+        key: g.band, label: BANDS[g.band] || '', groups: [], count: 0,
+      };
+      out.push(b);
+    }
+    b.groups.push(g);
+    b.count += g.rows.length;
+  }
+  return out.sort((a, b) => BAND_ORDER.indexOf(a.key) - BAND_ORDER.indexOf(b.key));
 });
+const groupCount = computed(() => bands.value.reduce((n, b) => n + b.groups.length, 0));
+
+// Secondary chips: only the picked family's *big* sections -- the ones with
+// at least SECTION_CHIP_MIN pieces for sale (Rhodes Stage / Suitcase,
+// Clavinet / Pianets...), not every sub-brand. Small sections, donors and
+// Private Collection are still in the list, just without a chip. Counted
+// before search, so chips don't come and go as you type.
+const SECTION_CHIP_MIN = 5;
+const sectionChips = computed(() => {
+  if (!sectionsOffered.value) return [];
+  const chips = new Map();
+  for (const i of items.value) {
+    if (i.family !== family.value || bandOf(i) !== 'sale') continue;
+    const key = sectionKeyOf(i);
+    if (!chips.has(key)) chips.set(key, { key, label: sectionLabel(i), count: 0 });
+    chips.get(key).count += 1;
+  }
+  // The open section keeps its chip even if it's small (a shared link).
+  return [...chips.values()].filter((c) => c.count >= SECTION_CHIP_MIN || c.key === section.value);
+});
+
+// Collapsed sections / bands, remembered per browser (the shop iPad keeps
+// its own). Search or a section filter opens everything, so a match is
+// never hidden inside a collapsed box.
+const COLLAPSE_KEY = 'mc2.inventory.collapsed';
+function readCollapsed() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+const collapsed = ref(readCollapsed());
+function saveCollapsed() {
+  try {
+    localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...collapsed.value]));
+  } catch { /* storage blocked -- collapse just won't stick */ }
+}
+const forceOpen = computed(() => !!needle.value || section.value !== null);
+const isCollapsed = (key) => !forceOpen.value && collapsed.value.has(key);
+function toggleCollapsed(key) {
+  const next = new Set(collapsed.value);
+  if (next.has(key)) next.delete(key); else next.add(key);
+  collapsed.value = next;
+  saveCollapsed();
+}
+function setAllCollapsed(shut) {
+  const next = new Set(collapsed.value);
+  for (const b of bands.value) {
+    for (const k of [`band:${b.key}`, ...b.groups.map((g) => g.key)]) {
+      if (shut) next.add(k); else next.delete(k);
+    }
+  }
+  collapsed.value = next;
+  saveCollapsed();
+}
+
+// Every section is its own table, so the columns are fixed widths -- the
+// tables line up down the page instead of each sizing to its own rows.
+// Notes takes whatever is left.
+const COL_W = {
+  audit: 36, thumb: 54, name: 190, year: 70, model: 170, price: 96, status: 140, cond: 104,
+  condSummary: 280, serial: 96, web: 48, paid: 84, notes: 200, soldTo: 170, date: 104,
+  consignor: 170, terms: 120, consignStatus: 110,
+};
+const columns = computed(() => {
+  const c = [];
+  if (auditOn.value) c.push(COL_W.audit);
+  c.push(COL_W.thumb, COL_W.name, COL_W.year, COL_W.model);
+  if (isSold.value) c.push(COL_W.price, COL_W.soldTo, COL_W.date, COL_W.serial);
+  else if (isConsign.value) {
+    c.push(COL_W.consignor, COL_W.terms, COL_W.price, COL_W.consignStatus, COL_W.soldTo, COL_W.date);
+  } else {
+    c.push(COL_W.price, COL_W.status, ...conditionFields.value.map(() => COL_W.cond));
+    if (!family.value) c.push(COL_W.condSummary);
+    c.push(COL_W.serial, COL_W.web);
+  }
+  if (auth.isAdmin) c.push(COL_W.paid);
+  return c; // notes is the last <col>, left unsized
+});
+const tableMinWidth = computed(() => columns.value.reduce((s, w) => s + w, COL_W.notes));
 
 const totals = computed(() => {
   const forSale = filtered.value.filter((i) => ['available', 'on_hold'].includes(i.sale_status));
@@ -469,12 +602,24 @@ onMounted(async () => {
 
         <div class="row inv-families">
           <button
-            type="button" class="chip" :class="{ active: !family }" @click="setQuery({ family: '' })"
+            type="button" class="chip" :class="{ active: !family }" @click="setQuery({ family: '', section: '' })"
           >All <span class="muted">{{ searched.length }}</span></button>
           <button
             v-for="f in familiesShown" :key="f" type="button" class="chip" :class="{ active: family === f }"
-            @click="setQuery({ family: f })"
+            @click="setQuery({ family: f, section: '' })"
           >{{ refData.familyLabel(f) }} <span class="muted">{{ familyCounts[f] }}</span></button>
+        </div>
+
+        <!-- Second row (Dec 2026): the picked family's sheet sections. -->
+        <div v-if="sectionChips.length > 1 || section !== null" class="row inv-sections">
+          <button
+            type="button" class="chip small-chip" :class="{ active: section === null }"
+            @click="setQuery({ section: '' })"
+          >All sections</button>
+          <button
+            v-for="c in sectionChips" :key="c.key" type="button" class="chip small-chip"
+            :class="{ active: section === c.key }" @click="setQuery({ section: c.key })"
+          >{{ c.label }} <span class="muted">{{ c.count }}</span></button>
         </div>
 
         <div v-if="error" class="alert" style="margin-bottom: 12px">{{ error }}</div>
@@ -488,175 +633,202 @@ onMounted(async () => {
         </div>
 
         <template v-else>
-          <p class="muted small" style="margin: 0 0 8px">
-            {{ totals.count }} piece{{ totals.count === 1 ? '' : 's' }}
-            <template v-if="!isSold && totals.forSale">
-              · {{ totals.forSale }} for sale, {{ formatPrice(totals.askingTotal) }} asking
+          <div class="row inv-summary">
+            <p class="muted small" style="margin: 0">
+              {{ totals.count }} piece{{ totals.count === 1 ? '' : 's' }}
+              <template v-if="!isSold && totals.forSale">
+                · {{ totals.forSale }} for sale, {{ formatPrice(totals.askingTotal) }} asking
+              </template>
+              <template v-if="isConsign && totals.payoutDue">
+                · <strong>{{ totals.payoutDue }} payout{{ totals.payoutDue === 1 ? '' : 's' }} due</strong>
+              </template>
+            </p>
+            <span class="spacer" />
+            <template v-if="!forceOpen && groupCount > 1">
+              <button type="button" class="link small" @click="setAllCollapsed(false)">Expand all</button>
+              <button type="button" class="link small" @click="setAllCollapsed(true)">Collapse all</button>
             </template>
-            <template v-if="isConsign && totals.payoutDue">
-              · <strong>{{ totals.payoutDue }} payout{{ totals.payoutDue === 1 ? '' : 's' }} due</strong>
-            </template>
-          </p>
-          <div class="table-wrap">
-            <table class="inv-table">
-              <thead>
-                <!-- Order: what you scan for first (price, status) right after
-                     the name; the sheet's condition columns next; free-text
-                     notes last, where they can run long without pushing
-                     anything important off-screen. -->
-                <tr>
-                  <th v-if="auditOn" class="audit-col" title="Audited">✓</th>
-                  <th class="thumb-col" />
-                  <th>Name</th>
-                  <th>Year</th>
-                  <th>Model</th>
-                  <template v-if="isSold">
-                    <th class="right">Sold for</th>
-                    <th>Sold to</th>
-                    <th>Date</th>
-                    <th>Serial</th>
-                  </template>
-                  <template v-else-if="isConsign">
-                    <th>Consignor</th>
-                    <th>Terms</th>
-                    <th class="right">Price</th>
-                    <th>Status</th>
-                    <th>Sold to</th>
-                    <th>Date</th>
-                  </template>
-                  <template v-else>
-                    <th class="right">Price</th>
-                    <th>Status</th>
-                    <th v-for="f in conditionFields" :key="f.key">{{ f.label }}</th>
-                    <th v-if="!family">Condition</th>
-                    <th>Serial</th>
-                    <th title="Listed on the website">Web</th>
-                  </template>
-                  <th v-if="auth.isAdmin" class="right">Paid</th>
-                  <th>Notes</th>
-                </tr>
-              </thead>
-              <tbody v-for="g in groups" :key="g.key">
-                <tr class="group-row">
-                  <td :colspan="99">
-                    <strong>{{ g.label }}</strong>
-                    <span v-if="!family && !isSold && !isConsign" class="muted small"> · {{ refData.familyLabel(g.family) }}</span>
-                    <span class="muted small"> · {{ g.rows.length }}</span>
-                  </td>
-                </tr>
-                <tr
-                  v-for="i in g.rows" :key="i.row_key || i.id" class="clickable"
-                  :class="{ unaudited: auditOn && !i.audited_at }" @click="open(i)"
-                >
-                  <td v-if="auditOn" class="audit-col" :title="auditTitle(i)" @click.stop>
-                    <input
-                      type="checkbox" :checked="!!i.audited_at" :aria-label="`Audited: ${i.nickname || i.model}`"
-                      @change="toggleAudit(i, $event.target.checked)"
-                    />
-                  </td>
-                  <td class="thumb-col">
-                    <img
-                      v-if="i.cover_photo_id" :src="`/api/inventory/photos/${i.cover_photo_id}/view`"
-                      alt="" loading="lazy" class="thumb"
-                    />
-                  </td>
-                  <td class="name-col">
-                    <RouterLink :to="{ name: 'instrument', params: { id: i.id } }" @click.stop>
-                      {{ i.nickname || i.model || 'Unnamed' }}
-                    </RouterLink>
-                    <span
-                      v-if="i.ownership === 'consignment'" class="pill violet tiny"
-                      :title="`Consignment${i.customer_name || i.consignor_name ? ` — ${i.customer_name || i.consignor_name}` : ''}`"
-                    >C</span>
-                    <div class="muted tiny-text">{{ i.stock_number }}</div>
-                  </td>
-                  <td class="nowrap">{{ i.year }}</td>
-                  <td class="model-col">
-                    <span v-for="t in attrTags(i)" :key="t" class="mark-tag">{{ t }}</span>{{ i.model }}
-                  </td>
-                  <template v-if="isSold">
-                    <td class="right nowrap">{{ formatPrice(i.sold_price) }}</td>
-                    <td>{{ i.sold_to_name }}</td>
-                    <td class="nowrap small">{{ i.sold_at }}</td>
-                    <td class="nowrap small">{{ i.serial_no }}</td>
-                  </template>
-                  <template v-else-if="isConsign">
-                    <td>
-                      {{ consignorOf(i) }}
-                      <span
-                        v-if="i.consignor_name && !i.customer_id" class="muted tiny-text"
-                        title="Not linked to a customer record yet"
-                      > (unlinked)</span>
-                    </td>
-                    <td class="small">
-                      {{ i.consignment_terms || (i.consignment_rate !== null && i.consignment_rate !== undefined ? `${Number(i.consignment_rate)}%` : '') }}
-                    </td>
-                    <td class="right nowrap">
-                      {{ formatPrice(i.sale_status === 'sold' ? i.sold_price : i.asking_price) }}
-                    </td>
-                    <td class="status-col">
-                      <span :class="['pill', statusPill(i).color]" :title="statusPill(i).title">
-                        {{ i.sale_status === 'not_for_sale' ? 'NFS' : statusPill(i).label }}
-                      </span>
-                    </td>
-                    <td>
-                      {{ i.sold_to_name }}
-                      <!-- Migration 090: the ticket paying this consignor -->
-                      <RouterLink
-                        v-if="i.payout_ticket_id" :to="{ name: 'ticket', params: { id: i.payout_ticket_id } }"
-                        class="tiny-text nowrap" @click.stop
-                      >Payout #{{ i.payout_ticket_id }}</RouterLink>
-                    </td>
-                    <td class="nowrap small">{{ i.sold_at }}</td>
-                  </template>
-                  <template v-else>
-                    <td class="right nowrap">
-                      <span v-if="i.asking_price !== null">{{ formatPrice(i.asking_price) }}</span>
-                      <span v-if="i.price_note" class="muted price-note" :title="i.price_note">
-                        {{ i.asking_price !== null ? '*' : i.price_note }}
-                      </span>
-                    </td>
-                    <td class="status-col">
-                      <span :class="['pill', statusPill(i).color]" :title="statusPill(i).title">
-                        {{ i.sale_status === 'not_for_sale' ? 'NFS' : statusPill(i).label }}
-                      </span>
-                      <div v-if="i.nfs_reason || i.hold_for" class="muted tiny-text reason">{{ i.nfs_reason || i.hold_for }}</div>
-                    </td>
-                    <!-- Editable straight from the list (Nov 2026). A note is
-                         shown under the grade; edit notes on the piece's page. -->
-                    <td
-                      v-for="f in conditionFields" :key="f.key"
-                      class="cond-cell" :title="condNote(i, f.key) || null" @click.stop
-                    >
-                      <select
-                        :value="i.condition?.[f.key] || ''" :class="['cond-select', gradeClass(i.condition?.[f.key])]"
-                        :aria-label="`${f.label}: ${i.nickname || i.model}`"
-                        @change="setGrade(i, f.key, $event.target.value)"
-                      >
-                        <option value="">—</option>
-                        <option v-for="g in grades" :key="g.key" :value="g.key">{{ g.label }}</option>
-                        <option v-if="i.condition?.[f.key] && !isGrade(i.condition[f.key])" :value="i.condition[f.key]">
-                          {{ i.condition[f.key] }}
-                        </option>
-                      </select>
-                      <div v-if="condNote(i, f.key)" class="muted tiny-text cond-note">{{ condNote(i, f.key) }}</div>
-                    </td>
-                    <td v-if="!family" class="small cond-col">
-                      <span v-for="c in conditionSummary(i).slice(0, 4)" :key="c.label" class="grade-chip">
-                        <span class="muted">{{ c.label }}</span> <span :class="gradeClass(c.value)">{{ c.text }}</span>
-                      </span>
-                    </td>
-                    <td class="nowrap small">{{ i.serial_no }}</td>
-                    <td>{{ i.on_website ? '✓' : '' }}</td>
-                  </template>
-                  <td v-if="auth.isAdmin" class="right nowrap small" :title="i.cost_note">
-                    {{ i.cost_paid !== null && i.cost_paid !== undefined ? formatPrice(i.cost_paid) : (i.cost_note || '') }}
-                  </td>
-                  <td class="notes-col small" :title="i.identifying_notes">{{ i.identifying_notes }}</td>
-                </tr>
-              </tbody>
-            </table>
           </div>
+
+          <template v-for="b in bands" :key="b.key">
+            <button
+              v-if="showBands" type="button" :class="['band-head', `band-${b.key}`]"
+              :aria-expanded="!isCollapsed(`band:${b.key}`)" @click="toggleCollapsed(`band:${b.key}`)"
+            >
+              <span class="caret" aria-hidden="true">▸</span>{{ b.label }}
+              <span class="muted band-count">{{ b.count }}</span>
+            </button>
+            <template v-if="!showBands || !isCollapsed(`band:${b.key}`)">
+              <section v-for="g in b.groups" :key="g.key" class="card tight inv-section">
+                <button
+                  type="button" class="inv-section-head" :aria-expanded="!isCollapsed(g.key)"
+                  @click="toggleCollapsed(g.key)"
+                >
+                  <span class="caret" aria-hidden="true">▸</span>
+                  <strong>{{ g.label }}</strong>
+                  <span v-if="!family && !isSold && !isConsign" class="muted small">{{ refData.familyLabel(g.family) }}</span>
+                  <span class="count-badge">{{ g.rows.length }}</span>
+                </button>
+                <div v-if="!isCollapsed(g.key)" class="table-wrap">
+                  <table class="inv-table" :style="{ minWidth: `${tableMinWidth}px` }">
+                    <colgroup>
+                      <col v-for="(w, n) in columns" :key="n" :style="{ width: `${w}px` }" />
+                      <col />
+                    </colgroup>
+                    <thead>
+                      <!-- Order: what you scan for first (price, status) right after
+                           the name; the sheet's condition columns next; free-text
+                           notes last, where they can run long without pushing
+                           anything important off-screen. -->
+                      <tr>
+                        <th v-if="auditOn" class="audit-col" title="Audited">✓</th>
+                        <th class="thumb-col" />
+                        <th>Name</th>
+                        <th>Year</th>
+                        <th>Model</th>
+                        <template v-if="isSold">
+                          <th class="right">Sold for</th>
+                          <th>Sold to</th>
+                          <th>Date</th>
+                          <th>Serial</th>
+                        </template>
+                        <template v-else-if="isConsign">
+                          <th>Consignor</th>
+                          <th>Terms</th>
+                          <th class="right">Price</th>
+                          <th>Status</th>
+                          <th>Sold to</th>
+                          <th>Date</th>
+                        </template>
+                        <template v-else>
+                          <th class="right">Price</th>
+                          <th>Status</th>
+                          <th v-for="f in conditionFields" :key="f.key">{{ f.label }}</th>
+                          <th v-if="!family">Condition</th>
+                          <th>Serial</th>
+                          <th title="Listed on the website">Web</th>
+                        </template>
+                        <th v-if="auth.isAdmin" class="right">Paid</th>
+                        <th>Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr
+                        v-for="i in g.rows" :key="i.row_key || i.id" class="clickable"
+                        :class="{ unaudited: auditFor(i) && !i.audited_at }" @click="open(i)"
+                      >
+                        <td v-if="auditOn" class="audit-col" :title="auditFor(i) ? auditTitle(i) : null" @click.stop>
+                          <input
+                            v-if="auditFor(i)" type="checkbox" :checked="!!i.audited_at" :aria-label="`Audited: ${i.nickname || i.model}`"
+                            @change="toggleAudit(i, $event.target.checked)"
+                          />
+                        </td>
+                        <td class="thumb-col">
+                          <img
+                            v-if="i.cover_photo_id" :src="`/api/inventory/photos/${i.cover_photo_id}/view`"
+                            alt="" loading="lazy" class="thumb"
+                          />
+                        </td>
+                        <td class="name-col">
+                          <RouterLink :to="{ name: 'instrument', params: { id: i.id } }" @click.stop>
+                            {{ i.nickname || i.model || 'Unnamed' }}
+                          </RouterLink>
+                          <span
+                            v-if="i.ownership === 'consignment'" class="pill violet tiny"
+                            :title="`Consignment${i.customer_name || i.consignor_name ? ` — ${i.customer_name || i.consignor_name}` : ''}`"
+                          >C</span>
+                          <div class="muted tiny-text">{{ i.stock_number }}</div>
+                        </td>
+                        <td class="nowrap">{{ i.year }}</td>
+                        <td class="model-col">
+                          <span v-for="t in attrTags(i)" :key="t" class="mark-tag">{{ t }}</span>{{ i.model }}
+                        </td>
+                        <template v-if="isSold">
+                          <td class="right nowrap">{{ formatPrice(i.sold_price) }}</td>
+                          <td>{{ i.sold_to_name }}</td>
+                          <td class="nowrap small">{{ i.sold_at }}</td>
+                          <td class="nowrap small">{{ i.serial_no }}</td>
+                        </template>
+                        <template v-else-if="isConsign">
+                          <td>
+                            {{ consignorOf(i) }}
+                            <span
+                              v-if="i.consignor_name && !i.customer_id" class="muted tiny-text"
+                              title="Not linked to a customer record yet"
+                            > (unlinked)</span>
+                          </td>
+                          <td class="small">
+                            {{ i.consignment_terms || (i.consignment_rate !== null && i.consignment_rate !== undefined ? `${Number(i.consignment_rate)}%` : '') }}
+                          </td>
+                          <td class="right nowrap">
+                            {{ formatPrice(i.sale_status === 'sold' ? i.sold_price : i.asking_price) }}
+                          </td>
+                          <td class="status-col">
+                            <span :class="['pill', statusPill(i).color]" :title="statusPill(i).title">
+                              {{ i.sale_status === 'not_for_sale' ? 'NFS' : statusPill(i).label }}
+                            </span>
+                          </td>
+                          <td>
+                            {{ i.sold_to_name }}
+                            <!-- Migration 090: the ticket paying this consignor -->
+                            <RouterLink
+                              v-if="i.payout_ticket_id" :to="{ name: 'ticket', params: { id: i.payout_ticket_id } }"
+                              class="tiny-text nowrap" @click.stop
+                            >Payout #{{ i.payout_ticket_id }}</RouterLink>
+                          </td>
+                          <td class="nowrap small">{{ i.sold_at }}</td>
+                        </template>
+                        <template v-else>
+                          <td class="right nowrap">
+                            <span v-if="i.asking_price !== null">{{ formatPrice(i.asking_price) }}</span>
+                            <span v-if="i.price_note" class="muted price-note" :title="i.price_note">
+                              {{ i.asking_price !== null ? '*' : i.price_note }}
+                            </span>
+                          </td>
+                          <td class="status-col">
+                            <span :class="['pill', statusPill(i).color]" :title="statusPill(i).title">
+                              {{ i.sale_status === 'not_for_sale' ? 'NFS' : statusPill(i).label }}
+                            </span>
+                            <div v-if="i.nfs_reason || i.hold_for" class="muted tiny-text reason">{{ i.nfs_reason || i.hold_for }}</div>
+                          </td>
+                          <!-- Editable straight from the list (Nov 2026). A note is
+                               shown under the grade; edit notes on the piece's page. -->
+                          <td
+                            v-for="f in conditionFields" :key="f.key"
+                            class="cond-cell" :title="condNote(i, f.key) || null" @click.stop
+                          >
+                            <select
+                              :value="i.condition?.[f.key] || ''" :class="['cond-select', gradeClass(i.condition?.[f.key])]"
+                              :aria-label="`${f.label}: ${i.nickname || i.model}`"
+                              @change="setGrade(i, f.key, $event.target.value)"
+                            >
+                              <option value="">—</option>
+                              <option v-for="g in grades" :key="g.key" :value="g.key">{{ g.label }}</option>
+                              <option v-if="i.condition?.[f.key] && !isGrade(i.condition[f.key])" :value="i.condition[f.key]">
+                                {{ i.condition[f.key] }}
+                              </option>
+                            </select>
+                            <div v-if="condNote(i, f.key)" class="muted tiny-text cond-note">{{ condNote(i, f.key) }}</div>
+                          </td>
+                          <td v-if="!family" class="small cond-col">
+                            <span v-for="c in conditionSummary(i).slice(0, 4)" :key="c.label" class="grade-chip">
+                              <span class="muted">{{ c.label }}</span> <span :class="gradeClass(c.value)">{{ c.text }}</span>
+                            </span>
+                          </td>
+                          <td class="nowrap small">{{ i.serial_no }}</td>
+                          <td>{{ i.on_website ? '✓' : '' }}</td>
+                        </template>
+                        <td v-if="auth.isAdmin" class="right nowrap small" :title="i.cost_note">
+                          {{ i.cost_paid !== null && i.cost_paid !== undefined ? formatPrice(i.cost_paid) : (i.cost_note || '') }}
+                        </td>
+                        <td class="notes-col small" :title="i.identifying_notes">{{ i.identifying_notes }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </template>
+          </template>
         </template>
       </template>
 
@@ -672,7 +844,39 @@ onMounted(async () => {
 <style scoped>
 .inv-filters { margin-bottom: 10px; }
 .inv-search { max-width: 320px; min-height: 34px; padding: 6px 10px; font-size: 14px; }
-.inv-families { margin-bottom: 12px; gap: 6px; }
+.inv-families { margin-bottom: 8px; gap: 6px; }
+.inv-sections { margin-bottom: 12px; gap: 6px; padding-left: 10px; border-left: 2px solid var(--border); }
+.chip.small-chip { min-height: 26px; padding: 2px 10px; font-size: 12px; }
+.inv-summary { margin-bottom: 8px; gap: 12px; }
+
+/* Bands and section cards (Dec 2026). */
+.band-head {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  margin: 20px 0 8px; padding: 6px 2px; border: none; border-bottom: 2px solid var(--border);
+  border-radius: 0; background: transparent; color: var(--text);
+  font-size: 15px; font-weight: 700; letter-spacing: 0.02em; text-align: left; cursor: pointer;
+  min-height: 0;
+}
+.band-head:hover, .inv-section-head:hover { background: transparent; }
+.band-head:hover .caret, .inv-section-head:hover .caret { color: var(--text); }
+.band-head:first-of-type { margin-top: 4px; }
+.band-sale { border-bottom-color: var(--green); }
+.band-donor { border-bottom-color: var(--amber); }
+.band-nfs { border-bottom-color: var(--text-dim); }
+.band-count { font-weight: 400; font-size: 13px; }
+.inv-section { margin-bottom: 10px; padding-bottom: 4px; }
+.inv-section-head {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 2px 0 8px; border: none; background: transparent; color: var(--text);
+  font-size: 14px; text-align: left; cursor: pointer; min-height: 0;
+}
+.inv-section-head[aria-expanded="false"] { padding-bottom: 2px; }
+.count-badge {
+  margin-left: auto; min-width: 24px; padding: 0 8px; border-radius: 999px;
+  background: var(--surface-2); color: var(--text-dim); font-size: 12px; text-align: center;
+}
+.caret { display: inline-block; width: 12px; color: var(--text-dim); transition: transform 0.15s; }
+[aria-expanded="true"] > .caret { transform: rotate(90deg); }
 .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .segmented button { border: none; border-radius: 0; background: transparent; color: var(--text-dim); }
 .segmented button + button { border-left: 1px solid var(--border); }
@@ -682,13 +886,8 @@ onMounted(async () => {
   background: transparent; color: var(--text-dim);
 }
 .chip.active { border-color: var(--accent); color: var(--text); background: rgba(212, 129, 63, 0.12); }
-.inv-table { font-size: 13px; }
+.inv-table { font-size: 13px; table-layout: fixed; }
 .inv-table th, .inv-table td { padding: 6px 8px; }
-.inv-table .group-row td {
-  background: var(--surface-2); border-bottom: 1px solid var(--border);
-  padding-top: 8px; padding-bottom: 8px;
-}
-.inv-table .group-row:hover { background: inherit; }
 .thumb-col { width: 48px; padding-right: 0 !important; }
 
 /* Inventory audit: anything not yet checked gets an amber edge and a faint

@@ -116,7 +116,10 @@ function splitGrade(raw) {
 }
 
 // Quick-picks only — both fields are free text.
-const NFS_REASON_PRESETS = ['Floor', 'Rental', 'Floor/Rental', 'Private Collection', 'Future Floor', 'Parts donor'];
+const NFS_REASON_PRESETS = ['Floor', 'Rental', 'Floor/Rental', 'Private Collection', 'Future Floor', 'Parts donor',
+  // Frankensteined / to-be-combined pieces: groups with the parts donors in
+  // the inventory list's middle band (InventoryView.vue, Dec 2026).
+  'Franken'];
 const PHOTO_SET_PRESETS = ['Intake', 'Pre-restoration', 'In progress', 'Post-restoration', 'Listing', 'Damage', 'Pack-out'];
 
 // Short shelf label, derived rather than stored so it can never disagree

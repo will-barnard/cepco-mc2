@@ -13,6 +13,9 @@ import { RouterLink } from 'vue-router';
 import api from '../api';
 import DraftNotice from '../components/DraftNotice.vue';
 import PhotoLightbox from '../components/PhotoLightbox.vue';
+import PhotoTile from '../components/PhotoTile.vue';
+import PhotoSelectBar from '../components/PhotoSelectBar.vue';
+import { photoRef, usePhotoSelection } from '../photos';
 import { useDraft } from '../drafts';
 
 const props = defineProps({ id: { type: String, required: true } });
@@ -22,8 +25,13 @@ const urls = ref({});
 // Popup gallery (PhotoLightbox.vue), on the stable /view route.
 const viewing = ref(null);
 const lightboxPhotos = computed(() => (update.value?.attachments || []).map((a) => ({
-  key: a.id, src: `/api/attachments/${a.id}/view`, caption: a.caption || a.file_name,
+  key: a.id, ref: photoRef('t', a.id), src: `/api/attachments/${a.id}/view`, caption: a.caption || a.file_name,
 })));
+// Select / download / share, same as every photo grid (photos.js).
+const allRefs = () => (update.value?.attachments || []).map((a) => photoRef('t', a.id));
+const {
+  isSelected, toggle, toggleAll, allSelected, clear, selectedRefs,
+} = usePhotoSelection(allRefs);
 const loading = ref(true);
 const error = ref('');
 const notice = ref('');
@@ -200,18 +208,22 @@ const when = (ts) => (ts ? new Date(ts).toLocaleString() : null);
         <h2 style="margin: 0">Photos on this update</h2>
         <div class="spacer" />
         <span class="muted small">{{ update.attachments.length }}</span>
+        <button v-if="update.attachments.length" type="button" class="small" @click="toggleAll(allRefs())">
+          {{ allSelected(allRefs()) ? 'Unselect all' : 'Select all' }}
+        </button>
       </div>
       <div v-if="!update.attachments.length" class="empty">
         No photos were on the ticket when this update was last pulled.
       </div>
       <div v-else class="gallery">
-        <figure v-for="(a, i) in update.attachments" :key="a.id">
-          <button type="button" class="photo-open" title="View photo" @click="viewing = i">
-            <img :src="urls[a.id]" :alt="a.caption || a.file_name" loading="lazy" />
-          </button>
-          <figcaption>{{ a.caption || a.file_name }}</figcaption>
-        </figure>
+        <PhotoTile
+          v-for="(a, i) in update.attachments" :key="a.id" :src="urls[a.id]" :alt="a.caption || a.file_name"
+          :selected="isSelected(photoRef('t', a.id))" @open="viewing = i" @toggle="toggle(photoRef('t', a.id))"
+        >
+          {{ a.caption || a.file_name }}
+        </PhotoTile>
       </div>
+      <PhotoSelectBar :refs="selectedRefs" @clear="clear" />
       <PhotoLightbox v-model:index="viewing" :photos="lightboxPhotos" />
     </div>
 

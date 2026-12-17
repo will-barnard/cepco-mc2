@@ -14,12 +14,22 @@
  * Photos are shown through GET /inventory/photos/:id/view, a stable URL
  * that redirects to a short-lived signed one — so <img> tags never hold an
  * expiring link.
+ *
+ * Selecting, downloading and share links work like every other photo grid
+ * (photos.js, PhotoTile, PhotoSelectBar): tick photos from any of the sets,
+ * then download or copy public links for just those. "Download all" on a
+ * set still zips the whole set.
  */
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import {
+  ref, computed, onMounted, onBeforeUnmount,
+} from 'vue';
 import api from '../api';
 import { useAuth } from '../stores';
 import { prepareImage, isProbablyImage } from '../imagePipeline';
 import PhotoLightbox from './PhotoLightbox.vue';
+import PhotoTile from './PhotoTile.vue';
+import PhotoSelectBar from './PhotoSelectBar.vue';
+import { photoRef, usePhotoSelection } from '../photos';
 
 const props = defineProps({
   instrumentId: { type: Number, required: true },
@@ -36,6 +46,10 @@ const caps = ref(null);
 const error = ref('');
 
 const viewUrl = (p) => `/api/inventory/photos/${p.id}/view`;
+const refOf = (p) => photoRef('i', p.id);
+const setRefs = (set) => set.photos.map(refOf);
+// One selection across every set, in page order.
+const selection = usePhotoSelection(() => props.sets.flatMap(setRefs));
 
 // Popup gallery (PhotoLightbox.vue), scoped to the set the clicked photo is
 // in -- arrowing walks that set, not every photo on the instrument.
@@ -44,7 +58,7 @@ const viewingIndex = ref(null);
 const lightboxPhotos = computed(() => {
   const set = props.sets.find((s) => s.id === viewingSetId.value);
   return (set?.photos || []).map((p) => ({
-    key: p.id, src: viewUrl(p), caption: p.caption, meta: set.name,
+    key: p.id, src: viewUrl(p), caption: p.caption, meta: set.name, ref: refOf(p),
   }));
 });
 function openPhoto(setId, i) { viewingSetId.value = setId; viewingIndex.value = i; }
@@ -264,10 +278,13 @@ onBeforeUnmount(() => queue.value.forEach((q) => q.previewUrl && URL.revokeObjec
         <span class="spacer" />
         <button type="button" class="small primary" :disabled="busyFor(set.id)" @click="pick(set.id, 'camera')">Take photo</button>
         <button type="button" class="small" :disabled="busyFor(set.id)" @click="pick(set.id, 'file')">Add photos</button>
+        <button v-if="set.photos.length" type="button" class="small" @click="selection.toggleAll(setRefs(set))">
+          {{ selection.allSelected(setRefs(set)) ? 'Unselect all' : 'Select all' }}
+        </button>
         <a
           v-if="set.photos.length" class="btn small" :href="`/api/inventory/photo-sets/${set.id}/zip`"
           title="Download every photo in this set as a .zip"
-        >Download</a>
+        >Download all</a>
         <button type="button" class="small" @click="renameSet(set)">Rename</button>
         <button v-if="canDeleteSet(set)" type="button" class="small danger" @click="deleteSet(set)">Delete set</button>
         <input
@@ -281,29 +298,27 @@ onBeforeUnmount(() => queue.value.forEach((q) => q.previewUrl && URL.revokeObjec
       </header>
 
       <div v-if="set.photos.length || queueFor(set.id).length" class="gallery">
-        <figure v-for="(p, i) in set.photos" :key="p.id">
-          <button type="button" class="photo-open" title="View photo" @click="openPhoto(set.id, i)">
-            <img :src="viewUrl(p)" :alt="p.caption || p.file_name" loading="lazy" />
-          </button>
-          <figcaption>
-            <input
-              class="caption-input" :value="p.caption" placeholder="Caption…"
-              @change="saveCaption(p, $event.target.value)"
-            />
-            <div class="row photo-actions">
-              <span v-if="p.id === coverPhotoId" class="pill accent">Cover</span>
-              <button v-else type="button" class="link" @click="emit('cover', p.id)">Make cover</button>
-              <select
-                v-if="sets.length > 1" class="move-select" :value="''" title="Move to another set"
-                @change="moveTo(p, $event.target.value)"
-              >
-                <option value="">Move…</option>
-                <option v-for="s in sets.filter((x) => x.id !== set.id)" :key="s.id" :value="s.id">{{ s.name }}</option>
-              </select>
-              <button v-if="canDeletePhoto(p)" type="button" class="link danger-link" @click="removePhoto(p)">Delete</button>
-            </div>
-          </figcaption>
-        </figure>
+        <PhotoTile
+          v-for="(p, i) in set.photos" :key="p.id" :src="viewUrl(p)" :alt="p.caption || p.file_name"
+          :selected="selection.isSelected(refOf(p))" @open="openPhoto(set.id, i)" @toggle="selection.toggle(refOf(p))"
+        >
+          <input
+            class="caption-input" :value="p.caption" placeholder="Caption…"
+            @change="saveCaption(p, $event.target.value)"
+          />
+          <div class="row photo-actions">
+            <span v-if="p.id === coverPhotoId" class="pill accent">Cover</span>
+            <button v-else type="button" class="link" @click="emit('cover', p.id)">Make cover</button>
+            <select
+              v-if="sets.length > 1" class="move-select" :value="''" title="Move to another set"
+              @change="moveTo(p, $event.target.value)"
+            >
+              <option value="">Move…</option>
+              <option v-for="s in sets.filter((x) => x.id !== set.id)" :key="s.id" :value="s.id">{{ s.name }}</option>
+            </select>
+            <button v-if="canDeletePhoto(p)" type="button" class="link danger-link" @click="removePhoto(p)">Delete</button>
+          </div>
+        </PhotoTile>
         <figure v-for="item in queueFor(set.id)" :key="`q${item.id}`" class="upload-tile">
           <img :src="item.previewUrl" :alt="item.name" style="opacity: 0.5" />
           <figcaption>
@@ -318,6 +333,7 @@ onBeforeUnmount(() => queue.value.forEach((q) => q.previewUrl && URL.revokeObjec
       </div>
       <p v-else class="muted small drop-hint">Drop photos here, or use the buttons above.</p>
     </section>
+    <PhotoSelectBar :refs="selection.selectedRefs.value" @clear="selection.clear" />
     <PhotoLightbox v-model:index="viewingIndex" :photos="lightboxPhotos" />
   </div>
 </template>

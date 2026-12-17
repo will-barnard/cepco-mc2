@@ -18,6 +18,9 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import api from '../api';
 import { prepareImage, isProbablyImage } from '../imagePipeline';
 import PhotoLightbox from './PhotoLightbox.vue';
+import PhotoTile from './PhotoTile.vue';
+import PhotoSelectBar from './PhotoSelectBar.vue';
+import { photoRef, usePhotoSelection } from '../photos';
 
 const props = defineProps({
   checkId: { type: Number, required: true },
@@ -45,6 +48,7 @@ const base = () => `/qc/checks/${props.checkId}/attachments`;
 const viewing = ref(null);
 const lightboxPhotos = computed(() => photos.value.map((a) => ({
   key: a.id,
+  ref: photoRef('q', a.id),
   src: `/api/qc/attachments/${a.id}/view`,
   caption: a.caption,
   meta: `${a.uploader_name || 'Unknown'} · ${new Date(a.uploaded_at).toLocaleString()}`,
@@ -163,6 +167,13 @@ onBeforeUnmount(() => queue.value.forEach((q) => q.previewUrl && URL.revokeObjec
 
 const when = (ts) => new Date(ts).toLocaleString();
 const statusLabel = { queued: 'Waiting', preparing: 'Preparing', uploading: 'Uploading', error: 'Failed' };
+
+// Select / download / share, same as every photo grid (photos.js). Works on
+// a signed-off round too -- getting photos out doesn't change the record.
+const allRefs = () => photos.value.map((a) => photoRef('q', a.id));
+const {
+  isSelected, toggle, toggleAll, allSelected, clear, selectedRefs,
+} = usePhotoSelection(allRefs);
 </script>
 
 <template>
@@ -206,20 +217,24 @@ const statusLabel = { queued: 'Waiting', preparing: 'Preparing', uploading: 'Upl
         </figcaption>
       </figure>
 
-      <figure v-for="(a, i) in photos" :key="a.id">
-        <button type="button" class="photo-open" title="View photo" @click="viewing = i">
-          <img :src="urls[a.id]" :alt="a.caption || a.file_name" loading="lazy" />
-        </button>
-        <figcaption>
-          <input
-            class="caption-input" :value="a.caption" placeholder="Add a caption…"
-            @change="saveCaption(a, $event.target.value)"
-          />
-          <div class="muted">{{ a.uploader_name || 'Unknown' }} · {{ when(a.uploaded_at) }}</div>
-          <button v-if="!locked" class="link" @click="remove(a)">Delete</button>
-        </figcaption>
-      </figure>
+      <PhotoTile
+        v-for="(a, i) in photos" :key="a.id" :src="urls[a.id]" :alt="a.caption || a.file_name"
+        :selected="isSelected(photoRef('q', a.id))" @open="viewing = i" @toggle="toggle(photoRef('q', a.id))"
+      >
+        <input
+          class="caption-input" :value="a.caption" placeholder="Add a caption…"
+          @change="saveCaption(a, $event.target.value)"
+        />
+        <div class="muted">{{ a.uploader_name || 'Unknown' }} · {{ when(a.uploaded_at) }}</div>
+        <button v-if="!locked" class="link" @click="remove(a)">Delete</button>
+      </PhotoTile>
     </div>
+    <div v-if="photos.length > 1" class="row" style="margin-top: 6px">
+      <button type="button" class="link small" @click="toggleAll(allRefs())">
+        {{ allSelected(allRefs()) ? 'Unselect all' : 'Select all' }}
+      </button>
+    </div>
+    <PhotoSelectBar :refs="selectedRefs" @clear="clear" />
 
     <PhotoLightbox v-model:index="viewing" :photos="lightboxPhotos" />
   </div>

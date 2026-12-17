@@ -23,6 +23,9 @@ import { useAuth, useRefData, useSettings } from '../stores';
 import CustomerSearchSelect from '../components/CustomerSearchSelect.vue';
 import InstrumentPhotoSets from '../components/InstrumentPhotoSets.vue';
 import PhotoLightbox from '../components/PhotoLightbox.vue';
+import PhotoTile from '../components/PhotoTile.vue';
+import PhotoSelectBar from '../components/PhotoSelectBar.vue';
+import { photoRef, usePhotoSelection } from '../photos';
 import InstrumentPartsUsed from '../components/InstrumentPartsUsed.vue';
 import InstrumentModelPicker from '../components/InstrumentModelPicker.vue';
 import AttributeFields from '../components/AttributeFields.vue';
@@ -42,10 +45,16 @@ const props = defineProps({ id: { type: [String, Number], required: true } });
 const viewingTicketPhoto = ref(null);
 const ticketLightboxPhotos = computed(() => (item.value?.ticket_photos || []).map((p) => ({
   key: p.id,
+  ref: photoRef('t', p.id),
   src: `/api/attachments/${p.id}/view`,
   caption: p.caption,
   meta: `Ticket #${p.ticket_id} · ${day(p.uploaded_at)}`,
 })));
+// Select / download / share, same as every photo grid (photos.js).
+const ticketPhotoRefs = () => (item.value?.ticket_photos || []).map((p) => photoRef('t', p.id));
+const ticketPhotoSel = usePhotoSelection(ticketPhotoRefs);
+const ticketZipName = computed(() => [item.value?.stock_number, item.value?.nickname || item.value?.model, 'ticket-photos']
+  .filter(Boolean).join('-'));
 
 const router = useRouter();
 const auth = useAuth();
@@ -606,19 +615,27 @@ watch(() => props.id, () => { loading.value = true; load(); });
               @changed="reloadKeepingEdits" @cover="setCover"
             />
             <template v-if="item.ticket_photos.length">
-              <h3 style="margin-top: 16px">From tickets</h3>
+              <div class="row" style="margin-top: 16px; margin-bottom: 8px">
+                <h3 style="margin: 0">From tickets</h3>
+                <span class="spacer" />
+                <button type="button" class="small" @click="ticketPhotoSel.toggleAll(ticketPhotoRefs())">
+                  {{ ticketPhotoSel.allSelected(ticketPhotoRefs()) ? 'Unselect all' : 'Select all' }}
+                </button>
+              </div>
               <p class="muted small" style="margin-top: -6px">Photos attached to this piece's tickets — open the ticket to manage them.</p>
-              <div class="ticket-photo-grid">
-                <figure v-for="(p, i) in item.ticket_photos" :key="p.id">
-                  <button type="button" class="photo-open" title="View photo" @click="viewingTicketPhoto = i">
-                    <img :src="`/api/attachments/${p.id}/view`" :alt="p.caption || p.file_name || 'Ticket photo'" loading="lazy" />
-                  </button>
-                  <figcaption class="small">
+              <div class="gallery">
+                <PhotoTile
+                  v-for="(p, i) in item.ticket_photos" :key="p.id" :src="`/api/attachments/${p.id}/view`"
+                  :alt="p.caption || p.file_name || 'Ticket photo'" :selected="ticketPhotoSel.isSelected(photoRef('t', p.id))"
+                  @open="viewingTicketPhoto = i" @toggle="ticketPhotoSel.toggle(photoRef('t', p.id))"
+                >
+                  <span class="small">
                     <RouterLink :to="{ name: 'ticket', params: { id: p.ticket_id } }">#{{ p.ticket_id }}</RouterLink>
                     <span class="muted"> · {{ p.caption || day(p.uploaded_at) }}</span>
-                  </figcaption>
-                </figure>
+                  </span>
+                </PhotoTile>
               </div>
+              <PhotoSelectBar :refs="ticketPhotoSel.selectedRefs.value" :name="ticketZipName" @clear="ticketPhotoSel.clear" />
               <PhotoLightbox v-model:index="viewingTicketPhoto" :photos="ticketLightboxPhotos" />
             </template>
           </section>
@@ -848,12 +865,6 @@ watch(() => props.id, () => { loading.value = true; load(); });
 .plain-list { list-style: none; margin: 0; padding: 0; }
 .plain-list li { padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
 .plain-list li:last-child { border-bottom: none; }
-.ticket-photo-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
-.ticket-photo-grid figure { margin: 0; }
-.ticket-photo-grid img {
-  width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block;
-  border-radius: var(--radius); border: 1px solid var(--border);
-}
 .save-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
   display: flex; align-items: center; gap: 8px;

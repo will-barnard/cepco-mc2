@@ -27,10 +27,17 @@ async function loadAuditSummary() {
     auditSummary.value = null; // progress is a nicety; the toggle still works
   }
 }
+// Pieces + parts still unticked in families that haven't been retired.
+const leftIn = (fam) => {
+  const f = auditSummary.value?.by_family?.[fam];
+  return f ? (f.instruments.total - f.instruments.audited) + (f.parts.total - f.parts.audited) : 0;
+};
 async function setAuditActive(active) {
   if (!auditRow.value) return;
   const s = auditSummary.value;
-  const left = s ? (s.instruments.total - s.instruments.audited) + (s.parts.total - s.parts.audited) : 0;
+  const left = s?.by_family
+    ? Object.keys(s.by_family).filter((f) => !retired.value.includes(f)).reduce((n, f) => n + leftIn(f), 0)
+    : 0;
   if (!active && left > 0 && !confirm(`${left} item${left === 1 ? ' is' : 's are'} still not audited. End the audit anyway?`)) return;
   error.value = '';
   notice.value = '';
@@ -42,6 +49,30 @@ async function setAuditActive(active) {
     notice.value = active
       ? 'Inventory audit resumed — checkboxes are back on the Inventory page.'
       : 'Inventory audit ended — the checkboxes and highlighting are gone from the Inventory page.';
+    await refresh();
+  } catch (err) {
+    error.value = err.message;
+  }
+}
+// Retire one family's audit (Dec 2026): Rhodes is counted, so its
+// checkboxes and highlighting go while Wurlitzer etc. carry on. Stored as
+// meta.retired_families on the same setting; the ticks are kept, and
+// "Bring back" restores the checkboxes as they were.
+const retired = computed(() => auditRow.value?.meta?.retired_families || []);
+const families = computed(() => Object.keys(auditSummary.value?.by_family || {}));
+async function setFamilyRetired(fam, retire) {
+  if (!auditRow.value) return;
+  const left = leftIn(fam);
+  if (retire && left > 0
+    && !confirm(`${left} ${refData.familyLabel(fam)} item${left === 1 ? ' is' : 's are'} still not audited. Retire its audit anyway?`)) return;
+  error.value = '';
+  notice.value = '';
+  const next = retire ? [...new Set([...retired.value, fam])] : retired.value.filter((f) => f !== fam);
+  try {
+    await api.patch(`/settings/${auditRow.value.id}`, { meta: { ...auditRow.value.meta, retired_families: next } });
+    notice.value = retire
+      ? `${refData.familyLabel(fam)} audit retired — its checkboxes are gone from the Inventory page.`
+      : `${refData.familyLabel(fam)} is back in the audit.`;
     await refresh();
   } catch (err) {
     error.value = err.message;
@@ -92,6 +123,43 @@ onMounted(loadAuditSummary);
         <RouterLink :to="{ path: '/inventory', query: { status: 'all', audit: 'todo' } }">
           See what's left →
         </RouterLink>
+      </div>
+    </div>
+
+    <div v-if="auditRow && families.length" class="card" style="margin-top: 16px">
+      <h2 style="margin-bottom: 4px">By family</h2>
+      <p class="muted small" style="margin-top: 0">
+        Done with one family? Retire its audit — its checkboxes and highlighting disappear from the
+        Inventory page while the rest carry on. The ticks are kept, so you can bring it back.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Family</th><th>Instruments</th><th>Parts &amp; accessories</th><th>Audit</th><th /></tr>
+          </thead>
+          <tbody>
+            <tr v-for="f in families" :key="f">
+              <td><strong>{{ refData.familyLabel(f) }}</strong></td>
+              <td class="small">
+                {{ auditSummary.by_family[f].instruments.audited }} / {{ auditSummary.by_family[f].instruments.total }}
+                <span class="muted">({{ auditPct(auditSummary.by_family[f].instruments) }}%)</span>
+              </td>
+              <td class="small">
+                {{ auditSummary.by_family[f].parts.audited }} / {{ auditSummary.by_family[f].parts.total }}
+                <span class="muted">({{ auditPct(auditSummary.by_family[f].parts) }}%)</span>
+              </td>
+              <td>
+                <span v-if="retired.includes(f)" class="pill slate">Retired</span>
+                <span v-else-if="auditRow.meta?.active" class="pill amber">Auditing</span>
+                <span v-else class="pill slate">Paused</span>
+              </td>
+              <td class="right">
+                <button v-if="retired.includes(f)" type="button" class="small" @click="setFamilyRetired(f, false)">Bring back</button>
+                <button v-else type="button" class="small" @click="setFamilyRetired(f, true)">Retire audit</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
     <p v-if="!auditRow" class="muted small">This setting hasn't been created yet — it arrives with migration 077.</p>

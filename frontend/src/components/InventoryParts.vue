@@ -23,7 +23,11 @@ const refData = useRefData();
 const settings = useSettings();
 // Inventory audit (migration 077) — same checkbox + highlight as the
 // Instruments tab, while Settings -> Inventory audit is running.
-const auditOn = computed(() => settings.inventoryAuditActive);
+// Retired families (Settings -> Inventory audit) lose the checkbox; the
+// column stays while any family shown is still being audited.
+const auditFor = (p) => settings.auditingFamily(p.family);
+const auditOn = computed(() => settings.inventoryAuditActive
+  && parts.value.some((p) => (!family.value || p.family === family.value) && auditFor(p)));
 const auditTodoOnly = ref(false);
 
 const parts = ref([]);
@@ -47,9 +51,10 @@ const filtered = computed(() => {
   const q = search.value.trim().toLowerCase();
   return parts.value.filter((p) => (!family.value || p.family === family.value)
     && (!q || [p.name, p.model, p.notes, p.category, p.condition].some((v) => v && v.toLowerCase().includes(q)))
-    && (!auditOn.value || !auditTodoOnly.value || !p.audited_at));
+    && (!auditOn.value || !auditTodoOnly.value || (auditFor(p) && !p.audited_at)));
 });
-const auditDone = computed(() => parts.value.filter((p) => p.audited_at).length);
+const auditPool = computed(() => parts.value.filter(auditFor));
+const auditDone = computed(() => auditPool.value.filter((p) => p.audited_at).length);
 
 async function toggleAudit(p, audited) {
   const before = { audited_at: p.audited_at, audited_by_name: p.audited_by_name };
@@ -163,8 +168,8 @@ onMounted(load);
       </select>
       <input v-model="search" type="search" placeholder="Search parts…" style="max-width: 280px; min-height: 34px; padding: 6px 10px" />
       <template v-if="auditOn">
-        <span class="small audit-progress" :class="{ done: auditDone === parts.length }">
-          Audit: {{ auditDone }} / {{ parts.length }}
+        <span class="small audit-progress" :class="{ done: auditDone === auditPool.length }">
+          Audit: {{ auditDone }} / {{ auditPool.length }}
         </span>
         <button
           type="button" class="small" :class="{ primary: auditTodoOnly }"
@@ -238,11 +243,11 @@ onMounted(load);
           <template v-for="p in g.rows" :key="p.id">
             <tr
               v-if="editingId !== p.id" class="clickable"
-              :class="{ unaudited: auditOn && !p.audited_at }" @click="startEdit(p)"
+              :class="{ unaudited: auditFor(p) && !p.audited_at }" @click="startEdit(p)"
             >
-              <td v-if="auditOn" class="audit-col" :title="auditTitle(p)" @click.stop>
+              <td v-if="auditOn" class="audit-col" :title="auditFor(p) ? auditTitle(p) : null" @click.stop>
                 <input
-                  type="checkbox" :checked="!!p.audited_at" :aria-label="`Audited: ${p.name}`"
+                  v-if="auditFor(p)" type="checkbox" :checked="!!p.audited_at" :aria-label="`Audited: ${p.name}`"
                   @change="toggleAudit(p, $event.target.checked)"
                 />
               </td>

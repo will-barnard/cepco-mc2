@@ -71,6 +71,9 @@ app.use('/api/procedures', require('./routes/procedures'));
 app.use('/api/hours', require('./routes/hours'));
 app.use('/api/qc', require('./routes/qc'));
 app.use('/api/attachments', require('./routes/attachments'));
+// Download / zip / share for every kind of photo (services/photoRefs.js).
+app.use('/api/photos', require('./routes/photos'));
+app.use('/api/public/photos', require('./routes/publicPhotos'));
 app.use('/api/parts', require('./routes/parts'));
 app.use('/api/shipments', require('./routes/shipments'));
 app.use('/api/invoices', require('./routes/invoices'));
