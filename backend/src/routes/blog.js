@@ -194,7 +194,12 @@ router.get('/posts', asyncHandler(async (req, res) => {
   try { await blog.syncIfStale(); } catch (err) { syncError = err.message; }
   const { rows } = await query(
     `SELECT p.id, p.title, p.handle, p.tags, p.author_name, p.is_published, p.published_at,
-            p.featured_image_url, p.managed, p.needs_copy, p.instrument_id, p.updated_at,
+            -- Shopify only sets the article image at publish, so a draft's
+            -- thumbnail is its own featured (else first) photo.
+            COALESCE(p.featured_image_url,
+                     (SELECT ph.url FROM blog_post_photos ph WHERE ph.post_id = p.id
+                       ORDER BY ph.is_featured DESC, ph.sort_order, ph.id LIMIT 1)) AS featured_image_url,
+            p.managed, p.needs_copy, p.instrument_id, p.updated_at,
             (p.shopify_article_id IS NULL) AS is_draft, p.scheduled_for, p.schedule_error,
             p.video_pending, p.dated_as_of,
             i.nickname AS instrument_nickname, i.model AS instrument_model, i.year AS instrument_year,
