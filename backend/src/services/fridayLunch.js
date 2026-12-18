@@ -327,8 +327,8 @@ async function setPhase({ roundId, to }) {
  * suggesting without adding anything to the list. */
 async function saveComment({ roundId, text, none = false, user }) {
   const clean = none ? null : String(text ?? '').replace(/\s+/g, ' ').trim();
-  if (!none && !clean) throw badRequest('Type your request, or choose no requests');
-  if (clean && clean.length > MAX_REQUEST_LENGTH) throw badRequest(`Keep requests under ${MAX_REQUEST_LENGTH} characters`);
+  if (!none && !clean) throw badRequest('Type your comment, or choose no comments');
+  if (clean && clean.length > MAX_COMMENT_LENGTH) throw badRequest(`Keep comments under ${MAX_COMMENT_LENGTH} characters`);
   await withTransaction(async (client) => {
     const round = await lockRound(client, roundId);
     requirePhase(round, ['suggesting'], 'Comments close with suggestions');

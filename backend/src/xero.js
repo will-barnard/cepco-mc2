@@ -34,6 +34,33 @@ const SCOPE = 'accounting.contacts';
 let cachedToken = null; // { accessToken, expiresAt (epoch ms) }
 let cachedTenantId = null;
 
+// Xero allows 60 API calls a minute per organisation (plus 5,000 a day).
+// Every call below goes through takeSlot(), which keeps MC2's own calls a
+// little under that, so a big sync (one POST per contact pushed or
+// created) can't trip the minute limit on its own. Calls queue one behind
+// another, so two callers at once can't both grab the last slot.
+const MINUTE_BUDGET = 55;
+const recentCalls = []; // epoch ms of calls made in the last minute
+let slotQueue = Promise.resolve();
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+function takeSlot() {
+  const slot = slotQueue.then(async () => {
+    for (;;) {
+      const now = Date.now();
+      while (recentCalls.length && recentCalls[0] <= now - 60_000) recentCalls.shift();
+      if (recentCalls.length < MINUTE_BUDGET) {
+        recentCalls.push(now);
+        return;
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await sleep(recentCalls[0] + 60_000 - now + 50);
+    }
+  });
+  slotQueue = slot.catch(() => {});
+  return slot;
+}
+
 function assertConfigured() {
   if (!config.xero.clientId || !config.xero.clientSecret) {
     throw new Error('Xero is not configured — set XERO_CLIENT_ID and XERO_CLIENT_SECRET');
@@ -100,6 +127,7 @@ function describeError(payload, status) {
 
 async function apiRequest(path, { method = 'GET', body } = {}) {
   const [token, tenantId] = [await getAccessToken(), await getTenantId()];
+  await takeSlot();
   const res = await fetch(`${API_BASE}${path}`, {
     method,
     headers: {
@@ -111,6 +139,18 @@ async function apiRequest(path, { method = 'GET', body } = {}) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const payload = await res.json().catch(() => ({}));
+  if (res.status === 429) {
+    // Xero says which limit was hit (minute / day / app-wide) and how long
+    // to wait. retryAfterMs is what services/xeroScheduler.js backs off by.
+    const retryAfterS = Number(res.headers.get('retry-after')) || null;
+    const problem = res.headers.get('x-rate-limit-problem') || 'unknown';
+    const err = new Error(`Xero API error: rate limited (${problem} limit)`
+      + `${retryAfterS ? `, retry after ${retryAfterS}s` : ''}`);
+    err.status = 429;
+    err.retryAfterMs = retryAfterS ? retryAfterS * 1000 : null;
+    err.rateLimitProblem = problem;
+    throw err;
+  }
   if (!res.ok) {
     // status rides along so callers can tell a rate limit (429) apart from
     // a real failure -- see routes/customers.js's xero-history.

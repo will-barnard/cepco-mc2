@@ -17,6 +17,16 @@ const { runXeroSync } = require('./xeroSync');
 
 const CHECK_INTERVAL_MS = 60_000;
 
+// A failed run doesn't stamp last_synced_at, so without this the very next
+// tick (a minute later) would start the whole sync over -- and again every
+// minute for the rest of the day, which is exactly how a single Xero 429
+// turns into a rate-limit loop. Back off 5 -> 15 -> 60 min instead, or
+// longer if Xero's Retry-After says so (a day-limit 429 can mean hours).
+// In memory only: a restart gets one immediate try, which is fine.
+const BACKOFF_MS = [5, 15, 60].map((min) => min * 60_000);
+let consecutiveFailures = 0;
+let nextAttemptAt = 0;
+
 async function tick() {
   try {
     const { rows } = await query(
@@ -35,8 +45,11 @@ async function tick() {
 
     if (hhmm < meta.time) return;
     if (lastSyncedLocalDate && lastSyncedLocalDate === today) return; // already ran today
+    if (Date.now() < nextAttemptAt) return; // backing off after a failed run
 
     const result = await runXeroSync();
+    consecutiveFailures = 0;
+    nextAttemptAt = 0;
     console.log(
       `[xero] scheduled sync complete — mc2: +${result.mc2_created} created, `
       + `${result.mc2_updated} updated; xero: +${result.xero_created} created, `
@@ -46,7 +59,13 @@ async function tick() {
     // Never let a bad tick take the process down — same "log and move on"
     // posture as ceppyScheduler.js. Next tick, or an admin's manual
     // "Sync now", can still recover from whatever this was.
-    console.error('[xero] scheduler tick failed', err);
+    const waitMs = Math.max(
+      BACKOFF_MS[Math.min(consecutiveFailures, BACKOFF_MS.length - 1)],
+      err.retryAfterMs || 0,
+    );
+    consecutiveFailures += 1;
+    nextAttemptAt = Date.now() + waitMs;
+    console.error(`[xero] scheduler tick failed — next try in ${Math.ceil(waitMs / 60_000)} min`, err);
   }
 }
 
